@@ -55,7 +55,7 @@ python3 -m venv .venv
 .venv/bin/python main.py
 ```
 
-On the first launch, create and confirm a passphrase **at least 16 characters long**. Choose an installed model and start chatting. Keep your passphrase safely: there is no recovery key for an encrypted vault.
+On the first launch, create and confirm a passphrase **at least 8 characters long**. Choose an installed model and start chatting. Keep your passphrase safely: there is no recovery key for an encrypted vault.
 
 > Already have LocalMind installed? Run `.venv/bin/python main.py` in your existing project folder. A previously built `.app` does not automatically reflect source-code updates.
 
