@@ -23,6 +23,7 @@ class Config:
     context_chars: int = 6000
     endpoint: str = OLLAMA_ENDPOINT
     lock_minutes: int = 10
+    memory_enabled: bool = True
 
     def __post_init__(self):
         if not 0 <= self.temperature <= 2 or self.theme not in {"light", "dark"}:
@@ -38,5 +39,10 @@ class Config:
         result = asdict(cls())
         for key, default in result.items():
             if key in values:
-                result[key] = type(default)(values[key])
+                value = values[key]
+                if isinstance(default, bool):
+                    if str(value).lower() not in {"true", "false"}:
+                        raise ValueError("Choose a valid memory setting.")
+                    value = str(value).lower() == "true"
+                result[key] = type(default)(value)
         return cls(**result)

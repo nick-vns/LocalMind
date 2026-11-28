@@ -38,7 +38,6 @@ class MemoryDialog(QDialog):
             for memory in self.repo.memories():
                 item = QListWidgetItem(memory["content"])
                 item.setData(Qt.ItemDataRole.UserRole, memory["id"])
-                item.setToolTip(memory["content"])
                 item.setCheckState(Qt.CheckState.Checked if memory["enabled"] else Qt.CheckState.Unchecked)
                 self.entries.addItem(item)
         finally:
@@ -59,23 +58,29 @@ class MemoryDialog(QDialog):
 
     def add(self):
         text, accepted = QInputDialog.getMultiLineText(self, "Add Memory", "Memory")
-        if accepted and text.strip():
+        if accepted and text.strip() and not self.parent().closing:
             self.update(lambda: self.repo.save_memory(text.strip(), True))
 
     def edit(self):
         item = self.entries.currentItem()
         if item is None:
             return
+        enabled = item.checkState() == Qt.CheckState.Checked
+        memory_id = item.data(Qt.ItemDataRole.UserRole)
         text, accepted = QInputDialog.getMultiLineText(self, "Edit Memory", "Memory", item.text())
-        if accepted and text.strip():
+        if accepted and text.strip() and not self.parent().closing:
             self.update(lambda: self.repo.save_memory(
-                text.strip(), item.checkState() == Qt.CheckState.Checked, item.data(Qt.ItemDataRole.UserRole),
+                text.strip(), enabled, memory_id,
             ))
 
     def delete(self):
         item = self.entries.currentItem()
-        if item is not None and QMessageBox.question(self, "Delete Memory", "Delete this memory entry?") == QMessageBox.StandardButton.Yes:
-            self.update(lambda: self.repo.delete_memory(item.data(Qt.ItemDataRole.UserRole)))
+        if item is None:
+            return
+        memory_id = item.data(Qt.ItemDataRole.UserRole)
+        answer = QMessageBox.question(self, "Delete Memory", "Delete this memory entry?")
+        if answer == QMessageBox.StandardButton.Yes and not self.parent().closing:
+            self.update(lambda: self.repo.delete_memory(memory_id))
 
     def toggle(self, item):
         try:

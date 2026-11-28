@@ -16,10 +16,13 @@ class Repository:
 
     def create_conversation(self, model=""):
         with self.db:
-            return self.db.execute(
-                f"INSERT INTO conversations(title, model, updated_at) VALUES ('New chat', ?, {NOW})",
-                (model,),
-            ).lastrowid
+            return self._insert_conversation(model)
+
+    def _insert_conversation(self, model):
+        return self.db.execute(
+            f"INSERT INTO conversations(title, model, updated_at) VALUES ('New chat', ?, {NOW})",
+            (model,),
+        ).lastrowid
 
     def rename(self, chat_id, title):
         with self.db:
@@ -42,6 +45,8 @@ class Repository:
 
     def add_user(self, chat_id, content, model):
         with self.db:
+            if chat_id is None:
+                chat_id = self._insert_conversation(model)
             self.db.execute(
                 f"""UPDATE conversations SET model = ?, updated_at = {NOW},
                     title = CASE WHEN title = 'New chat' AND NOT EXISTS
@@ -53,6 +58,7 @@ class Repository:
                 "INSERT INTO messages(conversation_id, role, content) VALUES (?, 'user', ?)",
                 (chat_id, content),
             )
+        return chat_id
 
     def save_reply(self, chat_id, content, model, replace_id=None):
         with self.db:

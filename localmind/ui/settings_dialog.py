@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLineEdit,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLineEdit,
     QMessageBox, QPlainTextEdit, QPushButton, QSpinBox,
 )
 
@@ -15,6 +15,9 @@ class SettingsDialog(QDialog):
         form = QFormLayout(self)
         self.prompt = QPlainTextEdit(config.system_prompt)
         form.addRow("Personal instructions", self.prompt)
+        self.memory = QCheckBox("Include enabled entries in new replies")
+        self.memory.setChecked(config.memory_enabled)
+        form.addRow("Personal memory", self.memory)
         self.temperature = QDoubleSpinBox()
         self.temperature.setRange(0, 2)
         self.temperature.setSingleStep(0.1)
@@ -52,7 +55,7 @@ class SettingsDialog(QDialog):
                 self.config, system_prompt=self.prompt.toPlainText(),
                 temperature=self.temperature.value(), theme=self.theme.currentText().lower(),
                 context_messages=self.count.value(), context_chars=self.characters.value(),
-                lock_minutes=self.lock_minutes.value(),
+                lock_minutes=self.lock_minutes.value(), memory_enabled=self.memory.isChecked(),
             )
         except ValueError as error:
             QMessageBox.warning(self, "Invalid settings", str(error))

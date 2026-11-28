@@ -255,3 +255,28 @@ with closing(unlock(Path(sys.argv[1]), sys.stdin.read())) as db:
 """
     subprocess.run([sys.executable, "-c", child, str(path)],
                    input=PASSPHRASE, text=True, check=True)
+
+
+def test_publication_audit_finds_removed_history_without_printing_values(tmp_path):
+    audit = Path(__file__).resolve().parents[1] / "scripts" / "publication_audit.py"
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "--quiet")
+    git("config", "user.email", "test@example.invalid")
+    git("config", "user.name", "Test")
+    path = tmp_path / "disguised.txt"
+    marker = "ghp_" + "z" * 35
+    path.write_bytes(secure.SQLITE_HEADER + marker.encode())
+    git("add", "--", path.name)
+    git("commit", "-qm", "Add synthetic fixture")
+    git("rm", "-q", "--", path.name)
+    git("commit", "-qm", "Remove synthetic fixture")
+    result = subprocess.run(
+        [sys.executable, str(audit)], cwd=tmp_path, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 1
+    assert "Reachable history — possible credential (1), private file signature (1)" in result.stdout
+    assert "Index — no matches" in result.stdout
+    assert marker not in result.stdout and path.name not in result.stdout

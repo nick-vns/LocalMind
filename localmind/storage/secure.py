@@ -75,11 +75,11 @@ def sync_directory(path):
             os.close(fd)
     except OSError:
         # Publication already happened. Keep the live connection consistent with it.
-        logging.warning("Could not synchronize the LocalMind directory after saving")
+        logging.warning("Could not synchronize the destination directory after saving")
 
 
-def publish(path, blob, *, create=False):
-    fd, name = tempfile.mkstemp(prefix=".localmind-encrypted-", dir=path.parent)
+def publish(path, blob, *, create=False, prefix=".localmind-encrypted-"):
+    fd, name = tempfile.mkstemp(prefix=prefix, dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as output:
             output.write(blob)
@@ -94,7 +94,7 @@ def publish(path, blob, *, create=False):
         try:
             Path(name).unlink(missing_ok=True)
         except OSError:
-            logging.warning("Could not remove an encrypted staging file")
+            logging.warning("Could not remove a LocalMind staging file")
 
 
 def memory_database(image=None):
@@ -143,8 +143,9 @@ class Vault:
         return self._db.executemany(sql, parameters)
 
     def __enter__(self):
-        self._before = self._db.serialize()
+        before = self._db.serialize()
         self._db.execute("BEGIN IMMEDIATE")
+        self._before = before
         return self
 
     def __exit__(self, kind, error, traceback):

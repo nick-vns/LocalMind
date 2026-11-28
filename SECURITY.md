@@ -1,18 +1,5 @@
 # LocalMind security
 
-## Initial audit
-
-This checkout is a Python and PySide6 desktop application running on Apple Silicon. PySide workers use HTTPX for Ollama and the repository uses SQLite. The inspected Python runtime was native arm64 CPython 3.13.15.
-
-| Area | Audit finding |
-| --- | --- |
-| Conversations and settings | The legacy SQLite database contained one conversation, ten messages, one memory and seven setting records. Ordinary SQLite read its schema and passed its integrity check. Titles, prompts, replies, memories and the personal system instruction were stored in plaintext. |
-| Files and logs | The data and log directories were mode `0755`. The database and log were mode `0644`. The historical LocalMind log had 16 lines matching operational patterns. Existing exception logging could record exception text, and rotated logs could retain it. Historical filesystem snapshots and backups were outside the source audit. |
-| Network and cloud | The client already ignored proxy environment variables and refused redirects and non-loopback hosts. It permitted alternate loopback ports and relied on model metadata without checking the running daemon's cloud policy. No live Ollama listener or cloud policy could be verified in the sandbox. One historical Ollama log entry reported a loopback listener. |
-| Code and features | Source inspection found no LocalMind HTTP or WebSocket server, remote AI integration, telemetry, update checker, synchronization, account integration, or evaluation of chat text as code. The desktop renders messages as plain text and has no saved prompt library or document importer. |
-| Temporary data | No application-owned prompt exports or explicit plaintext temporary copies were found in the legacy source. Ordinary SQLite could write rollback journals or, when enabled, WAL and temporary files. The local audit did not enumerate OS snapshots, caches or backups. |
-| Credentials and source control | LocalMind did not read credential variables and the inspected environment showed no credential-like variable names. The Ollama data directory contained a mode `0600` private key managed by Ollama. Its contents were not inspected. No obvious credential signatures or production databases were found in the checkout's project files. Git metadata was absent, so the tracked index and history could not be audited. |
-
 ## Data and encryption
 
 | Data | macOS location |
@@ -48,7 +35,7 @@ To back up the encrypted database, quit LocalMind or lock it, then copy `localmi
 
 ## Ollama setup and verification
 
-LocalMind sends HTTP requests only to literal `127.0.0.1:11434`. It ignores HTTP proxies and redirects. Before model discovery or inference it requires Ollama's running `/api/status` response to report a boolean `cloud.disabled: true`. If that experimental endpoint is unavailable or changes shape, update to a compatible Ollama release before using chat. LocalMind filters cloud identifiers and models with remote metadata before sending the conversation. The app does not run search, tools, updates, model pulls, remote synchronization, request listeners, or account sign-in. [Ollama cloud configuration](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features), [Ollama status API implementation and tests](https://github.com/ollama/ollama/blob/main/cmd/launch/launch_test.go).
+LocalMind sends HTTP requests only to literal `127.0.0.1:11434`. It ignores HTTP proxies and redirects. Before model discovery and again immediately before sending a prompt it requires Ollama's running `/api/status` response to report a boolean `cloud.disabled: true`. If that experimental endpoint is unavailable or changes shape, update to a compatible Ollama release before using chat. LocalMind filters cloud identifiers and models with remote metadata before sending the conversation. The app does not run search, tools, updates, model pulls, remote synchronization, request listeners, or account sign-in. [Ollama cloud configuration](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features), [Ollama status API implementation and tests](https://github.com/ollama/ollama/blob/main/cmd/launch/launch_test.go).
 
 **If you run Ollama in Terminal**, quit Ollama.app and other servers first. Start the server with:
 
@@ -74,6 +61,14 @@ lsof -nP -iTCP:11434 -sTCP:LISTEN
 Verify `cloud.disabled` is `true`, and the listener belongs to Ollama and is exactly `127.0.0.1:11434`. If LocalMind is run from source, pass `--pid PID` to the diagnostic to check that process. The diagnostic sends only a loopback status request. It prints paths and permission modes, checks the vault format marker, scans the Git index heuristically and runs tests with temporary data. It returns a failing status for detected issues or required checks that cannot be confirmed. The marker identifies the format. Successful unlock authenticates the data.
 
 For a runtime privacy check, monitor LocalMind and Ollama connections with `lsof -nP -i` or a macOS per-process network monitor during startup and generation, using a synthetic prompt. Observe connected sockets as well as listeners, including Ollama helpers. Repeat with Wi-Fi, Ethernet and any VPN disconnected after installing the model. For enforceable outbound blocking, use an operating-system outbound firewall or run offline. Static inspection alone cannot establish absence of egress. Disable any reverse proxy, port forward or tunnel that makes Ollama reachable from elsewhere.
+
+## Plaintext exports
+
+Export Chat requires confirmation and a destination selected by the user. Choose a private directory outside the LocalMind data folder. An export and any staging file left by an interruption are plaintext, with mode `0600`. The exporter requires a new destination filename. Exports can enter system backups or synchronization if you choose a location managed by those services.
+
+## Publication checks
+
+Run `python scripts/publication_audit.py` before creating or pushing a release branch. The check covers reachable Git history, the index, and tracked or unignored working files. It reports category counts. Review ignored data locally, inspect source and history for private text, and verify the packaged bundle separately. Pattern matching can miss private content and can flag synthetic credentials.
 
 ## Threat model and remaining exposure
 

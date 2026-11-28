@@ -162,3 +162,21 @@ def test_encrypted_session_locks_and_cancels_generation(tmp_path, monkeypatch):
         app.removeEventFilter(session)
         app.setQuitOnLastWindowClosed(quit_on_close)
         session.deleteLater()
+
+
+def test_sidebar_title_search():
+    from localmind.ui.sidebar import Sidebar
+
+    app = QApplication.instance() or QApplication([])
+    sidebar = Sidebar()
+    chats = [{"id": 1, "title": "Desk setup"}, {"id": 2, "title": "Straße walk"}]
+    sidebar.search.setText("STRASSE")
+    sidebar.populate(chats, 2)
+    assert sidebar.history.count() == 1
+    assert sidebar.history.currentItem().text() == "Straße walk"
+    sidebar.search.setText("missing")
+    sidebar.populate(chats, 2)
+    assert sidebar.history.count() == 0
+    assert sidebar.empty.text() == "No matching conversations"
+    sidebar.close()
+    app.processEvents()
