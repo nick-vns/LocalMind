@@ -4,6 +4,14 @@
 
 ![LocalMind conversation with a local AI model](docs/screenshots/conversation.png)
 
+## Download
+
+**[Download LocalMind for macOS (Apple Silicon)](https://github.com/nick-vns/LocalMind/releases/tag/v0.1.0)**
+
+Download the ZIP, extract `LocalMind.app`, and move it to Applications.
+
+Ollama must be installed separately. See the installation instructions below.
+
 ## Features
 
 - **Local AI chat:** Stream replies from installed Ollama models, stop generation, regenerate answers, and copy responses.
