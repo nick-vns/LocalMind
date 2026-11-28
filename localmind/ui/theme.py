@@ -23,13 +23,17 @@ def apply_theme(theme):
         QWidget#sidebar {{ background: {sidebar}; border-right: 1px solid {border}; }}
         QLabel#brand {{ font-size: 24px; font-weight: 700; margin: 4px 2px 12px; }}
         QLabel#chatTitle {{ font-size: 19px; font-weight: 600; margin: 4px 0; }}
-        QLabel#empty {{ color: {subdued}; font-size: 18px; }}
+        QLabel#empty {{ color: {subdued}; font-size: 18px; font-weight: 500; }}
+        QLabel#sidebarEmpty, QLabel#connectionStatus {{ color: {subdued}; }}
+        QLineEdit, QComboBox {{ border: 1px solid {border}; border-radius: 6px;
+                               background: {panel}; padding: 5px 8px; }}
+        QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus {{ border-color: {accent}; }}
         QLabel[messageAuthor="true"] {{ font-weight: 600; }}
         QWidget[role="user"] {{ background: {sidebar}; border-radius: 10px; }}
         QWidget[role="assistant"] {{ background: {panel}; border-radius: 10px; }}
         QScrollArea {{ border: 0; }}
         QListWidget, QPlainTextEdit {{ border: 1px solid {border}; border-radius: 8px; padding: 5px; }}
-        QListWidget::item {{ padding: 7px 4px; }}
+        QListWidget::item {{ padding: 8px 6px; border-radius: 4px; }}
         QPushButton {{ padding: 6px 10px; border: 1px solid {border}; border-radius: 6px; background: {panel}; }}
         QPushButton:hover:enabled {{ background: {hover}; }}
         QPushButton[primary="true"]:enabled {{ background: {accent}; color: white; font-weight: 600; }}

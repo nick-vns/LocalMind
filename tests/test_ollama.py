@@ -163,3 +163,21 @@ def test_timeout():
 
     with pytest.raises(OllamaError, match="timed out"):
         asyncio.run(client(handle).chat("test", MESSAGES, 0.7, lambda _: None))
+
+
+def test_cloud_policy_is_rechecked_after_model_lookup():
+    paths = []
+
+    def handle(request):
+        path = request.url.path
+        paths.append(path)
+        assert b"messages" not in request.content
+        if path == "/api/status":
+            return httpx.Response(200, json={"cloud": {"disabled": len(paths) == 1}})
+        assert path == "/api/show"
+        return httpx.Response(200, json=LOCAL)
+
+    ollama = OllamaClient(ENDPOINT, httpx.MockTransport(handle))
+    with pytest.raises(OllamaError, match="verify"):
+        asyncio.run(ollama.chat("test", MESSAGES, 0.7, lambda _: None))
+    assert paths == ["/api/status", "/api/show", "/api/status"]

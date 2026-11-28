@@ -80,7 +80,7 @@ class OllamaClient:
         )
 
     async def model_info(self, client, model):
-        response = await client.post("/api/show", json={"model": model})
+        response = await client.post("/api/show", json={"model": model}, timeout=3.0)
         checked(response)
         return decode_object(response.content)
 
@@ -129,6 +129,7 @@ class OllamaClient:
                 if isinstance(thinking, dict) and isinstance(thinking.get("values"), list):
                     if any(value is False for value in thinking["values"]):
                         body["think"] = False
+                await self.require_cloud_disabled(client)
                 received_text = False
                 async with client.stream("POST", "/api/chat", json=body) as response:
                     checked(response)

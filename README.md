@@ -2,6 +2,16 @@
 
 LocalMind is a private desktop AI chat app for one user. It streams replies from an installed Ollama model and keeps chats, settings, and explicit personal memory in a passphrase-protected SQLite vault on your Mac. Once the dependencies and model are installed, normal chat works offline.
 
+## Features
+
+- Search, rename, reopen, or delete conversations from the sidebar.
+- Stream a reply, stop generation, retry or regenerate, and copy an assistant message.
+- Switch between light and dark themes. Lock the workspace manually or after inactivity.
+- Add and edit personal memory. Turn individual entries or all memory off in Settings.
+- Export a conversation as plaintext only after confirming the warning and choosing a destination.
+
+**Screenshot placeholder** — a screenshot using synthetic chats will be added before publication.
+
 ## Requirements
 
 - Apple Silicon Mac with macOS Sonoma 14 or newer, as required by [Ollama](https://docs.ollama.com/macos).
@@ -33,10 +43,9 @@ LocalMind is a private desktop AI chat app for one user. It streams replies from
 
 ## Run from source
 
-In Terminal, go to the LocalMind project folder. For this workspace, use the command below. The virtual environment keeps the project's Python packages separate from the rest of your Mac.
+From the LocalMind project directory, create an isolated Python environment.
 
 ```sh
-cd ~/Developer/LocalMind
 python3 --version
 python3 -c 'import platform; print(platform.machine())'
 python3 -m venv .venv
@@ -50,7 +59,7 @@ Create and confirm a passphrase on the first launch. LocalMind migrates existing
 
 ## Personal memory and settings
 
-Use **Memory** to add, edit, check or uncheck, and delete explicit entries. Use **Settings** to set personal instructions, temperature, appearance, conversation limits, and the inactivity lock timeout. These changes apply to subsequent requests. LocalMind places enabled memories in a delimited section of the system message before recent conversation history. The model can interpret these instructions differently, and its compliance can vary.
+Use **Memory** to add, edit, check or uncheck, and delete explicit entries. In **Settings**, use the Personal memory checkbox to pause memory for all new replies. Use **Settings** to set personal instructions, temperature, appearance, conversation limits, and the inactivity lock timeout. These changes apply to subsequent requests. LocalMind places enabled memories in a delimited section of the system message before recent conversation history. The model can interpret these instructions differently, and its compliance can vary.
 
 The default history budget is 24 messages and 6,000 characters including instructions and memory. Older turns can drop out of the model's context while remaining visible in the saved chat. Character limits approximate token use. Ollama receives an 8,192-token context setting, and token usage depends on the model and language. Lower the character budget if a model truncates prompts.
 
@@ -73,9 +82,10 @@ Use **Lock** to clear the screen, stop active generation, and require the passph
 From the project directory in Terminal:
 
 ```sh
-.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pip install -r requirements-dev.txt -c requirements-macos-arm64.txt
 .venv/bin/python -m pytest -q
 .venv/bin/python scripts/security_audit.py
+.venv/bin/python scripts/publication_audit.py
 .venv/bin/python -m scripts.check_ollama
 ./scripts/build_macos.sh
 open dist/LocalMind.app
@@ -94,10 +104,12 @@ open dist/LocalMind.app
 4. Rename a chat, quit, and reopen. Confirm the title, saved messages, instructions, theme, and memory remain. Delete the test chat and verify it disappears.
 5. With the model downloaded and Ollama running, disconnect Wi‑Fi and any Ethernet connection. Send another message and confirm a full reply.
 
-## Troubleshooting and uninstall
+## Troubleshooting and limitations
 
-If LocalMind is connected but the model list is empty, use `ollama list` to confirm a local chat model is installed. Embedding and cloud models are excluded. If a request fails or times out, restart Ollama and try a smaller model. For Ollama model-loading errors, inspect `~/.ollama/logs/server.log`.
+- If the model menu stays empty, verify that Ollama is running on `127.0.0.1:11434`, that the daemon reports cloud disabled, and that a local chat model is installed.
+- If unlock fails, keep the original vault and consult the recovery procedure in SECURITY.md. Older encrypted backups use the passphrase in effect when they were made.
+- The supported desktop target is Apple Silicon macOS. The local app uses an ad hoc signature and is intended for local testing.
+- Ollama receives chat context in memory. Other programs running under the same account can access the Ollama API. Malware, clipboard history, crash reports, and memory inspection can expose active or recently used data.
+- LocalMind has no account, telemetry, cloud provider, public listener, shell execution, or automatic export. Ollama itself has its own update, logging, and model management behavior.
 
-To uninstall, quit LocalMind and move `LocalMind.app` to Trash. To permanently remove LocalMind chats, memory, settings, and logs, move the folder `~/Library/Application Support/LocalMind` to Trash as well. If you ran from source, remove the LocalMind project folder when you no longer need it. Keep `~/.ollama` and `Ollama.app` if you use them elsewhere.
-
-This release focuses on text chat and explicit memory. Future work could include history summarization, attachments, and desktop builds for Windows and Linux.
+To uninstall the app, quit LocalMind and move the application bundle to Trash. Your vault and other LocalMind data remain under Application Support.

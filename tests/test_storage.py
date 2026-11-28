@@ -107,3 +107,32 @@ def test_settings_survive_reopen(db):
 def test_invalid_settings(settings):
     with pytest.raises(ValueError):
         Config.from_settings(settings)
+
+
+def test_export_is_private_and_refuses_overwrite(tmp_path):
+    from localmind.services.conversation_export import export_conversation
+
+    private = tmp_path / "private"
+    private.mkdir()
+    destination = tmp_path / "sample.txt"
+    messages = [{"role": "user", "content": "Synthetic example"}]
+    export_conversation(destination, "Example", messages, private)
+    assert destination.read_text().splitlines() == [
+        "LocalMind conversation export", "", "Example", "", "You", "Synthetic example",
+    ]
+    assert destination.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(FileExistsError):
+        export_conversation(destination, "Do not overwrite", [], private)
+    assert "Synthetic example" in destination.read_text()
+    with pytest.raises(ValueError):
+        export_conversation(private / "sample.txt", "Example", messages, private)
+    assert not list(tmp_path.rglob(".localmind-export-*"))
+
+
+def test_memory_switch_persists_and_defaults_to_enabled(db):
+    from dataclasses import replace
+
+    _, _, repo = db
+    assert repo.config().memory_enabled
+    repo.save_config(replace(repo.config(), memory_enabled=False))
+    assert repo.config().memory_enabled is False
