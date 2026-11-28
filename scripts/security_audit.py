@@ -23,7 +23,7 @@ SECRET_PATTERN = (
     r"|(api[_-]?key|access[_-]?token|client[_-]?secret)[[:space:]]*[:=][[:space:]]*[\"'][a-zA-Z0-9_./+-]{20,}"
 )
 PRIVATE_NAME = re.compile(
-    r"(?:\.sqlite(?:3)?(?:[-.].*)?|\.db(?:[-.].*)?|\.vault(?:[-.].*)?|\.pem|\.key|\.p12|\.pfx)$",
+    r"(?:\.sqlite(?:3)?(?:[-.].*)?|\.db(?:[-.].*)?|\.vault(?:[-.].*)?|\.lma|\.pem|\.key|\.p12|\.pfx)$",
     re.IGNORECASE,
 )
 LISTENER = re.compile(r"\b(?:listen|start_server|serve_forever|HTTPServer|QTcpServer|QWebSocketServer)\s*\(")
@@ -105,6 +105,16 @@ def inspect_database(directory, name, expected):
     return recognized
 
 
+def legacy_artifacts(directory):
+    """Treat residual originals, sidecars, and backup files as requiring review."""
+    backups = directory / "legacy-backups"
+    return (
+        any(os.path.lexists(directory / (LEGACY_NAME + suffix)) for suffix in ("", "-wal", "-shm", "-journal"))
+        or backups.is_symlink()
+        or (backups.exists() and (not backups.is_dir() or any(backups.iterdir())))
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--skip-tests", action="store_true", help="Omit the test subprocess")
@@ -153,8 +163,9 @@ def main():
     print("Source scanning is heuristic. Observe runtime connections separately.")
     permissions = inspect_permissions(directory)
     encrypted = inspect_database(directory, active_vault(directory).name, MAGIC)
-    plaintext = inspect_database(directory, LEGACY_NAME, SQLITE_HEADER)
-    if plaintext or (directory / "legacy-backups").exists():
+    inspect_database(directory, LEGACY_NAME, SQLITE_HEADER)
+    plaintext = legacy_artifacts(directory)
+    if plaintext:
         print("Legacy plaintext data or backups require separate protection.")
     tracked = tracked_findings()
     print(f"Git index — {'unavailable' if tracked is None else ', '.join(tracked) or 'no heuristic matches'}")

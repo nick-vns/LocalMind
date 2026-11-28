@@ -47,16 +47,16 @@ def validate_passphrase(passphrase):
         raise ValueError(PASSPHRASE_GUIDANCE)
 
 
-def seal(image, key, salt):
+def seal(image, key, salt, *, magic=MAGIC):
     nonce = secrets.token_bytes(12)
-    header = MAGIC + salt + nonce
+    header = magic + salt + nonce
     return header + AESGCM(key).encrypt(nonce, image, header)
 
 
-def unseal(blob, passphrase):
-    start = len(MAGIC)
+def unseal(blob, passphrase, *, magic=MAGIC):
+    start = len(magic)
     end = start + 28
-    if not blob.startswith(MAGIC) or len(blob) < end + 16:
+    if not blob.startswith(magic) or len(blob) < end + 16:
         raise UnlockError("The encrypted database format is invalid or unsupported.")
     salt = blob[start:start + 16]
     key = derive(passphrase, salt)

@@ -75,6 +75,30 @@ For a runtime privacy check, monitor LocalMind and Ollama connections with `lsof
 
 Export Chat requires confirmation and a destination selected by the user. Choose a private directory outside the LocalMind data folder. An export and any staging file left by an interruption are plaintext, with mode `0600`. The exporter requires a new destination filename. Exports can enter system backups or synchronization if you choose a location managed by those services.
 
+## Verify and archive legacy data
+
+Quit LocalMind and other SQLite writers first. Run these commands from the project directory in an interactive Terminal. Passphrases are entered at a hidden prompt. Enter the existing passphrase only for vault verification and choose a long, unique passphrase for the archives.
+
+```sh
+legacy="$HOME/Library/Application Support/LocalMind"
+.venv/bin/python -m scripts.vault_archive verify-vault --compare "$legacy/localmind.sqlite3"
+
+archive="$HOME/LocalMind Legacy Archive"
+mkdir -m 700 "$archive"
+for source in "$legacy/localmind.sqlite3" "$legacy"/legacy-backups/*.sqlite3; do
+  [ -f "$source" ] || continue
+  target="$archive/${source##*/}.lma"
+  .venv/bin/python -m scripts.vault_archive archive "$source" "$target" || break
+  .venv/bin/python -m scripts.vault_archive verify-archive "$target" --against "$source" || break
+done
+```
+
+The verifier reports row counts and the number of missing or changed rows at matching primary keys. Edits and settings changes can explain differences. It does not migrate or write the active vault.
+
+An archive contains the exact original SQLite bytes, authenticated with AES-256-GCM and an Argon2id-derived key. Store a verified encrypted copy in a second private location. The archiver creates a new file and leaves originals and backups in place. It refuses SQLite sidecars, WAL-mode headers, and snapshots over 64 MiB. Preserve a live database and its sidecars together, and have SQLite produce a standalone copy before archiving it. Do not checkpoint or recover the original solely to make an archive. Keep the archive directory outside Git and avoid folders that automatically synchronize sensitive files.
+
+For a restore drill, use `restore ARCHIVE NEW.sqlite3` in the same tool. It creates a new plaintext file in an owned mode-`0700` directory outside the active LocalMind data folder. Use an encrypted test location and verify that the restore matches the expected data before taking any action on the originals. The plaintext audit will continue to report the originals and backups until you explicitly decide how to handle them.
+
 ## Publication checks
 
 Run `python scripts/publication_audit.py` before creating or pushing a release branch. The check covers reachable Git history, the index, and tracked or unignored working files. It reports category counts. Review ignored data locally, inspect source and history for private text, and verify the packaged bundle separately. Pattern matching can miss private content and can flag synthetic credentials.

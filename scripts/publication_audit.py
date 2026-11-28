@@ -8,7 +8,7 @@ import subprocess
 
 FORBIDDEN = re.compile(
     r"(?:^\.env(?:\.|$)|^\._|^\.localmind-(?:encrypted|verify|export)-|"
-    r"\.(?:db|sqlite3?|vault)(?:[-.]|$)|\.log(?:\.|$)|"
+    r"\.(?:db|sqlite3?|vault|lma)(?:[-.]|$)|\.log(?:\.|$)|"
     r"\.(?:bak|backup|dmp|crash|ips|tmp|pem|key|p12|pfx|py[cod]|gguf)$|"
     r"\.localmind-export\.txt$)", re.IGNORECASE,
 )
@@ -18,7 +18,7 @@ DIRECTORIES = {
 }
 FILENAMES = {".ds_store", "localmind.lock", "id_ed25519", "id_rsa"}
 SIGNATURES = (
-    b"SQLite format 3\0", b"LocalMindVault\x01", b"GGUF",
+    b"SQLite format 3\0", b"LocalMindVault\x01", b"LocalMindArchive\x01", b"GGUF",
     b"LocalMind conversation export\n",
 )
 SECRET = re.compile(
