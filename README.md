@@ -23,7 +23,7 @@ _Screenshots show an example conversation; AI responses depend on the model sele
 
 ## Requirements
 
-- Apple Silicon Mac running **macOS 14 or newer**.
+- Apple Silicon Mac. The **v0.1.0 ZIP requires macOS 27.0 or later** because of its bundled Python runtime. The ZIP was tested on macOS 27.0.
 - [Ollama for macOS](https://ollama.com/download/mac).
 - **Python 3.12 or 3.13** (native arm64) and Git if running from source.
 - Enough available memory and disk space for the model you choose. **Smaller models** generally use fewer resources and respond faster; **larger models** may give more capable answers but require more memory. Actual usage also depends on model quantization, context size, and concurrent apps.
@@ -60,6 +60,22 @@ You can also install other compatible local models, such as `qwen3.5:2b` or `qwe
 
 ### 3. Install and launch LocalMind
 
+1. Open the [v0.1.0 GitHub release](https://github.com/nick-vns/LocalMind/releases/tag/v0.1.0). Under **Assets**, download `LocalMind-macOS-arm64.zip` and `LocalMind-macOS-arm64.zip.sha256`. The download is available once the release is published.
+2. To verify the download, keep both files in Downloads and run:
+
+   ```sh
+   cd ~/Downloads
+   shasum -a 256 -c LocalMind-macOS-arm64.zip.sha256
+   ```
+
+3. After the checksum reports **OK**, double-click the ZIP and move `LocalMind.app` to Applications. If you already have a copy there, keep both copies or use a different folder.
+4. Open LocalMind. The app is **ad hoc signed and has no Apple notarization**. Gatekeeper may block the first launch. If you trust the verified download and macOS offers an exception, open **System Settings → Privacy & Security → Open Anyway** after the first launch attempt. Managed Macs may restrict this option. [Apple’s Gatekeeper guidance](https://support.apple.com/en-us/102445)
+5. Create a passphrase of **at least 8 characters**, or unlock your existing vault with its passphrase. Select an installed Ollama model and start chatting. Both copies of LocalMind use the same vault for your macOS account. Keep your passphrase safe and quit one copy before starting the other.
+
+The ZIP includes the Python runtime. Ollama and its models are installed separately.
+
+### Run from source
+
 ```sh
 git clone https://github.com/nick-vns/LocalMind.git
 cd LocalMind
@@ -68,9 +84,7 @@ python3 -m venv .venv
 .venv/bin/python main.py
 ```
 
-At first launch, create a passphrase of **at least 8 characters** (a longer unique passphrase is recommended). Select an installed model and start chatting. Keep your passphrase safe: LocalMind cannot recover an encrypted vault without the original passphrase or a separate usable backup.
-
-> Already using LocalMind? Launch the latest source with `.venv/bin/python main.py`. An older installed `.app` will not update automatically when you change the source files.
+LocalMind cannot recover an encrypted vault without the original passphrase or a separate usable backup.
 
 ## Privacy
 
