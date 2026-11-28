@@ -24,6 +24,54 @@ def wait_for(app, predicate):
         time.sleep(0.005)
 
 
+def test_forgot_passphrase_requires_confirmation(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QComboBox, QPushButton
+
+    from localmind.storage.secure import VAULT_NAME, initialize
+    from localmind.ui.session import PassphraseDialog, Session
+
+    app = QApplication.instance() or QApplication([])
+    quit_on_close = app.quitOnLastWindowClosed()
+    old = tmp_path / VAULT_NAME
+    initialize(old, "old synthetic passphrase")
+    original = old.read_bytes()
+    session = Session(app, tmp_path)
+    try:
+        session.show_unlock()
+        unlock = session.dialog
+        unlock.finished.disconnect(session.finish_unlock)
+        recovery = next(button for button in unlock.findChildren(QPushButton)
+                        if button.text() == "Forgot passphrase?")
+
+        def cancel(dialog):
+            dialog.reject()
+            return dialog.result()
+
+        monkeypatch.setattr(PassphraseDialog, "exec", cancel)
+        recovery.click()
+        assert session.path == old
+        assert list(tmp_path.iterdir()) == [old]
+
+        def confirm(dialog):
+            assert dialog.findChild(QComboBox).currentData() is None
+            for field in dialog.fields:
+                field.setText("new synthetic passphrase")
+            dialog.submit()
+            return dialog.result()
+
+        monkeypatch.setattr(PassphraseDialog, "exec", confirm)
+        recovery.click()
+        assert session.vault is not None
+        assert session.path != old
+        assert old.read_bytes() == original
+    finally:
+        session.close()
+        if session.dialog is not None:
+            session.dialog.close()
+        app.removeEventFilter(session)
+        app.setQuitOnLastWindowClosed(quit_on_close)
+
+
 def test_desktop_chat_stream_restart_and_stop(tmp_path, monkeypatch):
     prompts = []
 

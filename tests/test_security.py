@@ -13,6 +13,7 @@ import pytest
 from localmind.core.config import Config
 from localmind.services.ollama_client import OllamaClient, OllamaError
 from localmind.storage.database import open_database
+from localmind.storage.recovery import active_vault, legacy_sources, reset_vault
 from localmind.storage.repositories import Repository
 from localmind.storage import secure
 from scripts.security_audit import tracked_findings
@@ -120,6 +121,65 @@ def test_migration_aborts_on_writer_or_failure(tmp_path, monkeypatch):
         backup, = (tmp_path / "legacy-backups").iterdir()
         with closing(open_database(backup)) as db:
             assert_data(Repository(db))
+
+
+@pytest.mark.parametrize("source_kind", [None, "legacy", "backup"])
+def test_reset_preserves_old_vault_and_uses_only_selected_source(tmp_path, source_kind):
+    old = tmp_path / secure.VAULT_NAME
+    source = tmp_path / secure.LEGACY_NAME
+    with closing(open_database(source)) as db:
+        add_data(Repository(db))
+    secure.initialize(old, PASSPHRASE, source)
+    with closing(secure.unlock(old, PASSPHRASE)) as db:
+        Repository(db).save_memory("only in old vault", True)
+    original = old.read_bytes()
+    _, backup = legacy_sources(tmp_path)
+    legacy_bytes = source.read_bytes(), backup.read_bytes()
+
+    selected = {None: None, "legacy": source, "backup": backup}[source_kind]
+    new = reset_vault(old, REPLACEMENT, legacy=selected, archive=True)
+    assert new == active_vault(tmp_path)
+    copy, = (tmp_path / "vault-archives").iterdir()
+    assert stat.S_IMODE(copy.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(copy.stat().st_mode) == 0o600
+    assert old.read_bytes() == copy.read_bytes() == original
+    assert (source.read_bytes(), backup.read_bytes()) == legacy_bytes
+    with pytest.raises(secure.UnlockError):
+        secure.unlock(old, REPLACEMENT)
+    with closing(secure.unlock(copy, PASSPHRASE)) as db:
+        assert Repository(db).memories()[-1]["content"] == "only in old vault"
+    with pytest.raises(secure.UnlockError):
+        secure.unlock(new, PASSPHRASE)
+    with closing(secure.unlock(new, REPLACEMENT)) as db:
+        repo = Repository(db)
+        if selected:
+            assert_data(repo)
+            assert len(repo.memories()) == 1
+        else:
+            assert not repo.conversations()
+            assert not repo.memories()
+
+
+def test_failed_import_keeps_active_vault_and_fresh_reset_can_be_retried(tmp_path):
+    old = tmp_path / secure.VAULT_NAME
+    secure.initialize(old, PASSPHRASE)
+    original = old.read_bytes()
+    backups = tmp_path / "legacy-backups"
+    backups.mkdir()
+    broken = backups / "localmind-invalid.sqlite3"
+    broken.write_bytes(b"invalid SQLite snapshot")
+    with pytest.raises(sqlite3.DatabaseError):
+        reset_vault(old, REPLACEMENT, legacy=broken, archive=True)
+    assert active_vault(tmp_path) == old
+    assert old.read_bytes() == original
+    assert not (tmp_path / "vault-archives").exists()
+    first = reset_vault(old, REPLACEMENT)
+    first_bytes = first.read_bytes()
+    second = reset_vault(first, "third synthetic passphrase")
+    assert active_vault(tmp_path) == second
+    assert first.read_bytes() == first_bytes
+    assert old.read_bytes() == original
+    assert not (tmp_path / "vault-archives").exists()
 
 
 def test_failed_persistence_restores_unlocked_state(tmp_path, monkeypatch):

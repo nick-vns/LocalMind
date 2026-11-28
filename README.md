@@ -55,7 +55,7 @@ python3 -m venv .venv
 
 The second check should print `arm64`. If it prints `x86_64`, switch to a Terminal session outside Rosetta and use a native Python. If package installation fails with a download or DNS error, retry from a Terminal session with internet access. Verify installation with `.venv/bin/python -c 'import PySide6, httpx, platformdirs'`.
 
-Create and confirm a passphrase on the first launch. LocalMind migrates existing data after verifying a backup and leaves the original and backup in place. On later launches, unlock with your passphrase. Check for **Ollama: Connected**, select an installed model, and send a message. **Refresh** rechecks models after you install one. **New Chat** starts a separate conversation. On macOS, press **Command–Return** to send from the composer.
+Create and confirm a passphrase on the first launch. To bring in existing plaintext data, select its source under **Starting data**. LocalMind verifies the data before importing it and leaves the source in place. On later launches, unlock with your passphrase. Check for **Ollama: Connected**, select an installed model, and send a message. **Refresh** rechecks models after you install one. **New Chat** starts a separate conversation. On macOS, press **Command–Return** to send from the composer.
 
 ## Personal memory and settings
 
@@ -107,7 +107,7 @@ open dist/LocalMind.app
 ## Troubleshooting and limitations
 
 - If the model menu stays empty, verify that Ollama is running on `127.0.0.1:11434`, that the daemon reports cloud disabled, and that a local chat model is installed.
-- If unlock fails, keep the original vault and consult the recovery procedure in SECURITY.md. Older encrypted backups use the passphrase in effect when they were made.
+- If you forgot your passphrase, use **Forgot passphrase?** on the unlock screen to create a replacement vault and keep the locked vault in place. See [SECURITY.md](SECURITY.md#forgotten-passphrase) for the archive and optional import steps.
 - The supported desktop target is Apple Silicon macOS. The local app uses an ad hoc signature and is intended for local testing.
 - Ollama receives chat context in memory. Other programs running under the same account can access the Ollama API. Malware, clipboard history, crash reports, and memory inspection can expose active or recently used data.
 - LocalMind has no account, telemetry, cloud provider, public listener, shell execution, or automatic export. Ollama itself has its own update, logging, and model management behavior.

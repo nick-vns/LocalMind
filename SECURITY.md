@@ -4,7 +4,8 @@
 
 | Data | macOS location |
 | --- | --- |
-| Encrypted chats, titles, memory, instructions and settings | `~/Library/Application Support/LocalMind/localmind.vault` |
+| Encrypted chats, titles, memory, instructions and settings | `~/Library/Application Support/LocalMind/localmind.vault` initially, or `localmind-recovery-N.vault` in the same folder after reset |
+| Optional archived encrypted copy | `~/Library/Application Support/LocalMind/vault-archives/` |
 | Legacy plaintext database, with any SQLite sidecars | `~/Library/Application Support/LocalMind/localmind.sqlite3` and files with `-wal`, `-shm` or `-journal` suffixes |
 | Verified migration backup | `~/Library/Application Support/LocalMind/legacy-backups/localmind-*.sqlite3` |
 | Historical LocalMind logs | `~/Library/Application Support/LocalMind/logs/localmind.log*` |
@@ -26,12 +27,20 @@ Use **Settings → Change passphrase** while unlocked. Enter the current passphr
 
 ## Migration and recovery
 
-1. Quit all instances of LocalMind, including copies in Applications or `dist`. Start the hardened version and create your passphrase. It takes the application lock and acquires a SQLite write reservation to block writes during the copy.
+1. Quit all instances of LocalMind, including copies in Applications or `dist`. Start the current version. To migrate during first-time setup, explicitly select the original database or a migration backup under **Starting data**, enter your passphrase twice, and click **Protect LocalMind**. Importing the original database takes a SQLite write reservation to block writes during the copy. A standalone backup is read into memory and verified there.
 2. SQLite's backup API makes a consistent plaintext backup, including committed WAL records. LocalMind checks its integrity, foreign keys and schema, preserves the source file and committed WAL and carries the source timestamps to the backup. SQLite can use or update the WAL shared-memory index. It encrypts the complete SQLite image and verifies the reopened database against that image, including its records. It also checks that a wrong passphrase fails and ordinary SQLite cannot read the staged vault. Only then does it publish the encrypted file.
 3. After unlock, verify your conversations, messages, memories and instructions. Keep the original and verified backup until you have a working encrypted backup and have decided how to handle the plaintext copies. An older LocalMind binary still uses plaintext storage. Retire that copy of the app before normal use.
 4. If migration fails, close competing processes, check folder permissions and free space, and retry. A verified backup from a failed attempt can remain under `legacy-backups`. A file with a `.pending-` prefix can remain after an abrupt stop and should be treated as plaintext of uncertain completeness. If a legacy rollback journal is present, preserve the database and journal together and let SQLite recover a separate working copy before retrying. A corrupt or inaccessible encrypted vault always requires explicit recovery. The app does not switch to plaintext.
 
-To back up the encrypted database, quit LocalMind or lock it, then copy `localmind.vault` to a private backup location. To restore, quit LocalMind, keep a copy of the current vault, put the known-good encrypted copy at the path shown above, and set its mode to `0600`. Launch and use the backup's passphrase. For recovery from a legacy backup, work on a copy, keep the current vault separately, and place the verified SQLite backup at the legacy path before manually rerunning first-time setup. Preserve any source WAL together with its original database if making a raw filesystem backup rather than using SQLite's backup API.
+### Forgotten passphrase
+
+1. Open **Forgot passphrase?** from the unlock screen. **Start with an empty vault** is selected by default. To import legacy data, explicitly select the original plaintext database or one of the listed migration backups.
+2. Leave **Also save a private copy** checked to store a byte-for-byte encrypted copy in `vault-archives`. The archive directory uses mode `0700` and each copy uses mode `0600`.
+3. Enter and confirm a new passphrase, then click **Create replacement vault**. LocalMind verifies the new encrypted vault before making it active. The original vault stays at its existing path, and LocalMind uses the highest-numbered `localmind-recovery-N.vault` on subsequent launches. Keep using a version that supports recovery vaults.
+
+The original encrypted vault, previous replacement vaults, and existing plaintext sources and backups remain in place. Import copies the conversations, messages, memories, instructions and settings saved in the selected plaintext snapshot. An empty replacement starts without saved data. Data stored only in an older encrypted vault, including changes made after a plaintext snapshot, requires its original passphrase or another legitimate recovery key. LocalMind stores no separate recovery key.
+
+To back up the active vault, quit LocalMind or lock it and copy the active encrypted file to a private backup location. Preserve any source WAL alongside its original database when making a raw filesystem copy. To open an old encrypted vault with its original passphrase, quit LocalMind and put a copy in the data folder under the next unused `localmind-recovery-N.vault` number above the current highest, with mode `0600`. Keep the existing files in place. LocalMind opens the copy as the active vault on launch.
 
 ## Ollama setup and verification
 

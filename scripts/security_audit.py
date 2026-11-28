@@ -14,7 +14,8 @@ sys.path.insert(0, str(ROOT))
 
 from localmind.core.config import OLLAMA_ENDPOINT
 from localmind.core.paths import data_directory
-from localmind.storage.secure import LEGACY_NAME, MAGIC, SQLITE_HEADER, VAULT_NAME
+from localmind.storage.recovery import active_vault
+from localmind.storage.secure import LEGACY_NAME, MAGIC, SQLITE_HEADER
 
 SECRET_PATTERN = (
     r"-----BEGIN (OPENSSH |RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY-----"
@@ -148,7 +149,7 @@ def main():
     print(f"LocalMind TCP listeners — {', '.join(local_listeners) or ('none visible' if verified_processes else 'unverified')}")
     print("Source scanning is heuristic. Observe runtime connections separately.")
     permissions = inspect_permissions(directory)
-    encrypted = inspect_database(directory, VAULT_NAME, MAGIC)
+    encrypted = inspect_database(directory, active_vault(directory).name, MAGIC)
     plaintext = inspect_database(directory, LEGACY_NAME, SQLITE_HEADER)
     if plaintext or (directory / "legacy-backups").exists():
         print("Legacy plaintext data or backups require separate protection.")

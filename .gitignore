@@ -17,6 +17,7 @@ __pycache__/
 .localmind-encrypted-*
 .localmind-verify-*/
 legacy-backups/
+vault-archives/
 *.bak
 *.backup
 *.log

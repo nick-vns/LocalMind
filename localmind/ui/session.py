@@ -4,14 +4,16 @@ import sqlite3
 
 from PySide6.QtCore import QEvent, QObject, QTimer, Qt
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
+    QPushButton,
 )
 
 from localmind.core.config import Config
-from localmind.storage.repositories import Repository
-from localmind.storage.secure import (
-    LEGACY_NAME, VAULT_NAME, UnlockError, initialize, unlock, validate_passphrase,
+from localmind.storage.recovery import (
+    active_vault, initialize_from_source, legacy_sources, reset_vault,
 )
+from localmind.storage.repositories import Repository
+from localmind.storage.secure import UnlockError, unlock, validate_passphrase
 from .main_window import MainWindow
 from .theme import apply_theme
 
@@ -62,8 +64,9 @@ class PassphraseDialog(QDialog):
         except (OSError, sqlite3.Error, RuntimeError):
             logging.warning("LocalMind could not complete the encrypted storage operation")
             self.notice.setText(
-                "Could not complete the storage operation. Check free space, folder permissions, "
-                "and whether another process is using the original database. See SECURITY.md."
+                "Could not complete the storage operation. Check that the selected database is "
+                "readable, that other copies of LocalMind are closed, and that the data folder "
+                "has enough free space. See SECURITY.md."
             )
             self.fields[0].setFocus()
             return
@@ -81,8 +84,7 @@ class Session(QObject):
     def __init__(self, app, directory):
         super().__init__(app)
         self.app = app
-        self.path = directory / VAULT_NAME
-        self.legacy = directory / LEGACY_NAME
+        self.path = active_vault(directory)
         self.window = None
         self.vault = None
         self.dialog = None
@@ -99,25 +101,63 @@ class Session(QObject):
                 "Unlock", "Enter your LocalMind passphrase.",
                 ("Passphrase",), self.open_vault,
             )
+            recovery = QPushButton("Forgot passphrase?")
+            recovery.setAutoDefault(False)
+            recovery.clicked.connect(self.show_recovery)
+            self.dialog.layout().addRow(recovery)
         else:
-            migration = (
-                " Setup will copy and verify your existing chats, memories and settings. "
-                "The original plaintext database and a verified plaintext backup will remain."
-                if os.path.lexists(self.legacy) else ""
-            )
+            sources = self.source_picker()
             self.dialog = PassphraseDialog(
                 "Protect LocalMind", "Create a passphrase of at least 16 characters. "
-                "Losing it can permanently prevent data recovery." + migration,
-                ("Passphrase", "Confirm passphrase"), self.create_vault,
+                "Losing it can permanently prevent data recovery.",
+                ("Passphrase", "Confirm passphrase"),
+                lambda phrase, repeat: self.create_vault(phrase, repeat, sources.currentData()),
             )
+            if sources.count() > 1:
+                self.dialog.layout().insertRow(1, "Starting data", sources)
+            else:
+                sources.setParent(self.dialog)
+                sources.hide()
         self.dialog.finished.connect(self.finish_unlock)
         self.dialog.show()
 
-    def create_vault(self, passphrase, confirmation):
-        if not os.path.lexists(self.path):
-            initialize(self.path, confirmed(passphrase, confirmation),
-                       self.legacy if os.path.lexists(self.legacy) else None)
+    def source_picker(self):
+        picker = QComboBox()
+        picker.addItem("Start with an empty vault")
+        for source in legacy_sources(self.path.parent):
+            picker.addItem(f"Import {source.relative_to(self.path.parent)}", source)
+        return picker
+
+    def create_vault(self, passphrase, confirmation, legacy=None):
+        initialize_from_source(self.path, confirmed(passphrase, confirmation), self.path.parent, legacy)
         self.open_vault(passphrase)
+
+    def show_recovery(self):
+        unlock_dialog = self.dialog
+        unlock_dialog.clear_fields()
+        sources = self.source_picker()
+        archive = QCheckBox("Also save a private copy of the locked vault in vault-archives")
+        archive.setChecked(True)
+
+        def reset(passphrase, confirmation):
+            replacement = confirmed(passphrase, confirmation)
+            self.path = reset_vault(self.path, replacement, legacy=sources.currentData(),
+                                    archive=archive.isChecked())
+            self.open_vault(replacement)
+
+        dialog = PassphraseDialog(
+            "Create replacement vault",
+            "Your current encrypted vault stays at its existing path. Data stored only there "
+            "requires the original passphrase or another legitimate recovery key. Choose an "
+            "available plaintext source to copy its saved chats, memories and settings, or "
+            "start empty. Use at least 16 characters for the new passphrase.",
+            ("New passphrase", "Confirm new passphrase"), reset, unlock_dialog,
+        )
+        dialog.layout().insertRow(1, "Starting data", sources)
+        dialog.layout().insertRow(2, archive)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            unlock_dialog.accept()
+        dialog.deleteLater()
 
     def open_vault(self, passphrase):
         self.vault = unlock(self.path, passphrase)
