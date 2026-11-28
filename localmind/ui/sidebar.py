@@ -1,8 +1,11 @@
 from html import escape
+from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget,
+    QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QSizePolicy,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
 from .theme import UI
@@ -12,11 +15,16 @@ class Sidebar(QWidget):
     def __init__(self):
         super().__init__()
         self.setObjectName("sidebar")
-        self.setMinimumWidth(208)
-        self.setMaximumWidth(320)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(UI.lg, UI.lg, UI.lg, UI.lg)
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
+        self.layout_box = QVBoxLayout(self)
+        self.layout_box.setContentsMargins(UI.lg, UI.lg, UI.lg, UI.lg)
+        self.layout_box.setSpacing(UI.sm)
+        self.controls = QWidget()
+        layout = QVBoxLayout(self.controls)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(UI.sm)
+        self.layout_box.addWidget(self.controls, 1)
         brand = QLabel("LocalMind")
         brand.setObjectName("brand")
         layout.addWidget(brand)
@@ -41,22 +49,42 @@ class Sidebar(QWidget):
         self.empty.setObjectName("sidebarEmpty")
         self.empty.setWordWrap(True)
         layout.addWidget(self.empty)
-        self.rename = QPushButton("Rename")
-        self.delete = QPushButton("Delete")
-        self.export = QPushButton("Export…")
-        self.rename.setToolTip("Rename selected conversation")
-        self.export.setToolTip("Export selected conversation")
-        self.delete.setToolTip("Delete selected conversation")
-        self.delete.setProperty("destructive", True)
+
+        self.actions = QToolButton()
+        self.actions.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.actions.setText("Chat Actions")
+        self.actions.setToolTip("Rename, export, or delete the selected conversation")
+        self.actions.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.actions.setMenu(QMenu(self.actions))
+        self.rename = QAction("Rename Conversation…", self)
+        self.export = QAction("Export Conversation…", self)
+        self.delete = QAction("Delete Conversation…", self)
+        self.actions.menu().addActions([self.rename, self.export, self.delete])
+        layout.addWidget(self.actions)
         self.memory = QPushButton("Memory")
-        self.settings = QPushButton("Settings")
-        for buttons in ((self.rename, self.export, self.delete), (self.memory, self.settings)):
-            row = QHBoxLayout()
-            row.setSpacing(UI.xs)
-            for button in buttons:
-                button.setProperty("quiet", True)
-                row.addWidget(button, 1)
-            layout.addLayout(row)
+        self.memory.setToolTip("Manage personal memories")
+        layout.addWidget(self.memory)
+
+        self.rail_spacer = QWidget()
+        self.layout_box.addWidget(self.rail_spacer, 1)
+        self.settings = QPushButton(QIcon(str(Path(__file__).parent / "assets" / "settings.png")), "Settings")
+        self.settings.setObjectName("settingsButton")
+        self.settings.setIconSize(QSize(20, 20))
+        self.settings.setAccessibleName("Settings")
+        self.layout_box.addWidget(self.settings)
+        self.set_collapsed(False)
+
+    def set_collapsed(self, collapsed):
+        self.controls.setVisible(not collapsed)
+        self.rail_spacer.setVisible(collapsed)
+        self.settings.setText("" if collapsed else "Settings")
+        margin = UI.sm if collapsed else UI.lg
+        self.layout_box.setContentsMargins(margin, UI.lg, margin, UI.lg)
+        if collapsed:
+            self.setFixedWidth(self.settings.sizeHint().width() + 2 * margin)
+        else:
+            self.setMinimumWidth(0)
+            self.setMaximumWidth(16777215)
 
     def populate(self, chats, selected):
         self.history.blockSignals(True)

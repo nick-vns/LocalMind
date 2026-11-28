@@ -1,5 +1,6 @@
 import ctypes
 import os
+import re
 import sys
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
@@ -12,6 +13,16 @@ GIB = 1024 ** 3
 
 
 OLLAMA_ENDPOINT = "http://127.0.0.1:11434"
+ACCENTS = {
+    "Ocean Blue": "#2169c4",
+    "Forest Green": "#25815f",
+    "Violet": "#8357d6",
+    "Amber": "#bd791a",
+    "Rose": "#cb5274",
+}
+BUTTON_STYLES = ("Rounded", "Square", "Pill")
+DENSITIES = ("Comfortable", "Compact")
+FONT_SIZES = ("Small", "Medium", "Large")
 
 
 @lru_cache(maxsize=1)
@@ -58,6 +69,10 @@ class Config:
     context_tokens: int = CONTEXT_TOKENS
     keep_alive_seconds: int = 0
     reopen_last_chat: bool = True
+    accent: str = "Ocean Blue"
+    button_style: str = "Rounded"
+    density: str = "Comfortable"
+    font_size: str = "Medium"
 
     @property
     def preferred_model(self):
@@ -76,8 +91,12 @@ class Config:
         return min(self.context_chars, self.request_tokens) if self.low_memory else self.context_chars
 
     def __post_init__(self):
-        if not 0 <= self.temperature <= 2 or self.theme not in {"light", "dark"}:
+        if not 0 <= self.temperature <= 2 or self.theme not in {"light", "dark", "system"}:
             raise ValueError("Choose a supported theme and temperature between 0 and 2.")
+        if (self.accent not in ACCENTS and not re.fullmatch(r"#[0-9a-fA-F]{6}", self.accent)
+            or self.button_style not in BUTTON_STYLES or self.density not in DENSITIES
+            or self.font_size not in FONT_SIZES):
+            raise ValueError("Choose valid appearance settings.")
         if not 1 <= self.context_messages <= 100 or not 500 <= self.context_chars <= 24000:
             raise ValueError("Choose 1–100 messages and 500–24,000 context characters.")
         if not 1 <= self.lock_minutes <= 120:

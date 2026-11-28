@@ -18,7 +18,8 @@ VAULT_NAME = "localmind.vault"
 LEGACY_NAME = "localmind.sqlite3"
 MAGIC = b"LocalMindVault\x01"
 SQLITE_HEADER = b"SQLite format 3\x00"
-MIN_PASSPHRASE = 16
+MIN_PASSPHRASE = 8
+PASSPHRASE_GUIDANCE = f"Minimum {MIN_PASSPHRASE} characters. A longer, unique passphrase is strongly recommended."
 LEGACY_TABLES = ("conversations", "messages", "memories", "settings")
 
 
@@ -42,8 +43,8 @@ def derive(passphrase, salt):
 
 
 def validate_passphrase(passphrase):
-    if len(passphrase.strip()) < MIN_PASSPHRASE:
-        raise ValueError(f"Use at least {MIN_PASSPHRASE} characters. Several random words work well.")
+    if len(passphrase) < MIN_PASSPHRASE:
+        raise ValueError(PASSPHRASE_GUIDANCE)
 
 
 def seal(image, key, salt):
@@ -125,6 +126,14 @@ def verify_database(db):
 def legacy_counts(db):
     return {table: db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             for table in LEGACY_TABLES}
+
+
+def verify_legacy_schema(db):
+    """Legacy LocalMind used ordinary tables and indexes only."""
+    if db.execute("SELECT 1 FROM sqlite_schema WHERE type IN ('trigger', 'view') LIMIT 1").fetchone():
+        raise sqlite3.DatabaseError("Unsupported trigger or view in the legacy database.")
+    if any(row[2] in ("virtual", "shadow") for row in db.execute("PRAGMA main.table_list")):
+        raise sqlite3.DatabaseError("Unsupported virtual table in the legacy database.")
 
 
 class Vault:
@@ -225,6 +234,8 @@ def legacy_snapshot(source):
                     closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as reader,
                     closing(sqlite3.connect(backup)) as target,
                 ):
+                    reader.execute("PRAGMA trusted_schema = OFF")
+                    verify_legacy_schema(reader)
                     reader.backup(target)
                     target.execute("PRAGMA journal_mode = DELETE")
                 with closing(sqlite3.connect(backup.as_uri() + "?mode=ro", uri=True)) as verified:

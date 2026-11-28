@@ -10,7 +10,11 @@ def export_conversation(destination: Path, title, messages, private_directory: P
     destination = destination.absolute()
     if destination.suffix.lower() != ".txt":
         raise ValueError("Choose a filename ending in .txt.")
-    if destination.parent.resolve().is_relative_to(private_directory.resolve()):
+    parent = destination.parent.resolve(strict=True)
+    private = private_directory.resolve()
+    if parent.is_relative_to(private) or (
+        private.exists() and any(ancestor.samefile(private) for ancestor in (parent, *parent.parents))
+    ):
         raise ValueError("Choose a destination outside the LocalMind data folder.")
 
     lines = [HEADER, title]

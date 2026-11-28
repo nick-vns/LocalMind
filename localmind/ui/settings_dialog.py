@@ -1,16 +1,19 @@
 import sys
 from dataclasses import replace
 
-from PySide6.QtCore import qVersion
-from PySide6.QtGui import QKeySequence
+from PySide6.QtCore import Signal, qVersion
+from PySide6.QtGui import QColor, QKeySequence
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QLineEdit,
+    QCheckBox, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QLabel, QLineEdit,
     QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from localmind import __version__
+from localmind.core.config import ACCENTS, BUTTON_STYLES, DENSITIES, FONT_SIZES
+from localmind.runtime import ui_details
 
-from .theme import UI
+from .dialog_layout import ScreenDialog, scroll_page
+from .theme import UI, Appearance
 
 
 SHORTCUTS = (
@@ -25,11 +28,13 @@ def native_shortcut(key):
     return QKeySequence(key).toString(QKeySequence.SequenceFormat.NativeText)
 
 
-class SettingsDialog(QDialog):
+class SettingsDialog(ScreenDialog):
+    appearance_preview = Signal(object)
+
     def __init__(self, config, parent, models=()):
         super().__init__(parent)
         self.setWindowTitle("Settings")
-        self.resize(650, 458)
+        self.resize(718, 495)
         self.config = config
         layout = QVBoxLayout(self)
         layout.setContentsMargins(UI.lg, UI.lg, UI.lg, UI.lg)
@@ -37,14 +42,16 @@ class SettingsDialog(QDialog):
         version = QLabel(f"LocalMind v{__version__}")
         version.setObjectName("dialogHeading")
         layout.addWidget(version)
+        self.sections = QComboBox()
+        self.sections.setAccessibleName("Settings section")
+        layout.addWidget(self.sections)
         self.tabs = QTabWidget()
+        self.tabs.tabBar().hide()
+        self.sections.currentIndexChanged.connect(self.tabs.setCurrentIndex)
+        self.tabs.currentChanged.connect(self.sections.setCurrentIndex)
         layout.addWidget(self.tabs, 1)
 
         general = self.page("General")
-        self.theme = QComboBox()
-        self.theme.addItems(["Dark", "Light"])
-        self.theme.setCurrentText(config.theme.title())
-        general.addRow("Appearance", self.theme)
         self.startup = QCheckBox("Open the most recent conversation after unlock")
         self.startup.setChecked(config.reopen_last_chat)
         general.addRow("After unlock", self.startup)
@@ -54,6 +61,30 @@ class SettingsDialog(QDialog):
         shortcut_lines = [f"{label}   {native_shortcut(key)}" for label, key in SHORTCUTS]
         shortcut_lines.append("Dismiss dialog or stop a reply   Esc")
         general.addRow("Keyboard shortcuts", QLabel("\n".join(shortcut_lines)))
+
+        self.appearance_index = self.tabs.count()
+        appearance = self.page("Appearance")
+        self.theme = QComboBox()
+        for label, value in (("Light", "light"), ("Dark", "dark"), ("Follow macOS system appearance", "system")):
+            self.theme.addItem(label, value)
+        self.theme.setCurrentIndex(self.theme.findData(config.theme))
+        appearance.addRow("Theme mode", self.theme)
+        self.accent = QComboBox()
+        self.accent.addItems([*ACCENTS, "Custom"])
+        self.custom_accent = ACCENTS.get(config.accent, config.accent)
+        self.accent.setCurrentText(config.accent if config.accent in ACCENTS else "Custom")
+        appearance.addRow("Accent color", self.accent)
+        self.choose_accent = QPushButton("Choose custom color…")
+        self.choose_accent.clicked.connect(self.pick_accent)
+        appearance.addRow("", self.choose_accent)
+        self.button_style = self.choice(appearance, "Buttons", BUTTON_STYLES, config.button_style)
+        self.density = self.choice(appearance, "Density", DENSITIES, config.density)
+        self.font_size = self.choice(appearance, "Font size", FONT_SIZES, config.font_size)
+        preview = QLabel("Changes appear immediately. Save to keep them.")
+        preview.setObjectName("emptyIntro")
+        appearance.addRow(preview)
+        for control in (self.theme, self.accent, self.button_style, self.density, self.font_size):
+            control.currentIndexChanged.connect(self.preview_appearance)
 
         ai = self.page("AI Models")
         self.default_model = QComboBox()
@@ -105,7 +136,14 @@ class SettingsDialog(QDialog):
                        "and keeps your conversations and memories in a passphrase-protected vault.")
         intro.setWordWrap(True)
         about.addRow(intro)
-        about.addRow("Version", QLabel(__version__))
+        for label, value in ui_details().items():
+            if label in ("Version", "Running from"):
+                about.addRow(label, QLabel(value))
+            else:
+                field = QLineEdit(value)
+                field.setReadOnly(True)
+                field.setCursorPosition(0)
+                about.addRow(label, field)
         about.addRow("Python", QLabel(sys.version.split()[0]))
         about.addRow("Qt", QLabel(qVersion()))
 
@@ -122,8 +160,40 @@ class SettingsDialog(QDialog):
         form.setContentsMargins(UI.lg, UI.lg, UI.lg, UI.lg)
         form.setVerticalSpacing(UI.sm)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-        self.tabs.addTab(page, title)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.tabs.addTab(scroll_page(page), title.replace("&", "&&"))
+        self.sections.addItem(title)
         return form
+
+    @staticmethod
+    def choice(form, name, choices, value):
+        control = QComboBox()
+        control.addItems(choices)
+        control.setCurrentText(value)
+        form.addRow(name, control)
+        return control
+
+    def appearance_values(self):
+        accent = self.accent.currentText()
+        return {
+            "theme": self.theme.currentData(),
+            "accent": self.custom_accent if accent == "Custom" else accent,
+            "button_style": self.button_style.currentText(),
+            "density": self.density.currentText(),
+            "font_size": self.font_size.currentText(),
+        }
+
+    def preview_appearance(self):
+        self.appearance_preview.emit(Appearance(**self.appearance_values()))
+
+    def pick_accent(self):
+        selected = QColorDialog.getColor(QColor(self.custom_accent), self, "Custom accent color")
+        if selected.isValid() and self.isVisible():
+            self.custom_accent = selected.name()
+            if self.accent.currentText() == "Custom":
+                self.preview_appearance()
+            else:
+                self.accent.setCurrentText("Custom")
 
     @staticmethod
     def spin(form, label, minimum, maximum, value):
@@ -137,7 +207,7 @@ class SettingsDialog(QDialog):
         try:
             self.config = replace(
                 self.config, system_prompt=self.prompt.toPlainText(), model=self.default_model.currentData(),
-                temperature=self.temperature.value(), theme=self.theme.currentText().lower(),
+                temperature=self.temperature.value(), **self.appearance_values(),
                 context_messages=self.count.value(), context_chars=self.characters.value(),
                 lock_minutes=self.lock_minutes.value(), memory_enabled=self.memory.isChecked(),
                 low_memory=self.low_memory.isChecked(), context_tokens=self.tokens.value(),

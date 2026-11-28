@@ -20,9 +20,19 @@ from scripts.security_audit import tracked_findings
 
 
 PASSPHRASE = "synthetic test passphrase"
-REPLACEMENT = "another test passphrase"
+REPLACEMENT = "猫 aβ 🌲  "
 PRIVATE = ("test title sentinel", "test user prompt sentinel", "test model response sentinel",
            "test private memory sentinel", "test system instruction sentinel")
+
+
+def test_publication_scan_covers_vault_archives_and_pkcs12_names():
+    from scripts.publication_audit import forbidden
+    from scripts.security_audit import PRIVATE_NAME
+
+    assert forbidden(b"vault-archives/plainly-named-backup")
+    for path in ("certificate.p12", "certificate.PFX", "data.vault-old"):
+        assert forbidden(path.encode())
+        assert PRIVATE_NAME.search(path)
 
 
 def add_data(repo):
@@ -62,6 +72,9 @@ def test_encrypted_store_reopens_and_rotates(tmp_path):
     assert path.read_bytes() == blob
     with closing(secure.unlock(path, PASSPHRASE)) as db:
         assert_data(Repository(db))
+        with pytest.raises(secure.UnlockError, match="Incorrect passphrase"):
+            db.change_passphrase("incorrect", REPLACEMENT)
+        assert path.read_bytes() == blob
         db.change_passphrase(PASSPHRASE, REPLACEMENT)
         Repository(db).save_memory("after rotation", True)
     with pytest.raises(secure.UnlockError):
@@ -75,6 +88,43 @@ def test_encrypted_store_reopens_and_rotates(tmp_path):
     path.write_bytes(damaged)
     with pytest.raises(secure.UnlockError):
         secure.unlock(path, REPLACEMENT)
+
+
+def test_eight_unicode_characters_and_spaces_are_preserved(tmp_path):
+    assert len(REPLACEMENT) == 8
+    path = tmp_path / secure.VAULT_NAME
+    with pytest.raises(ValueError, match="Minimum 8 characters"):
+        secure.initialize(path, REPLACEMENT[:-1])
+    assert not path.exists()
+    secure.initialize(path, REPLACEMENT)
+    with closing(secure.unlock(path, REPLACEMENT)):
+        pass
+    with pytest.raises(secure.UnlockError, match="Incorrect passphrase"):
+        secure.unlock(path, REPLACEMENT.strip())
+
+
+def test_source_entry_reports_version_and_active_ui_paths():
+    from localmind import __version__
+
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run([sys.executable, str(root / "main.py"), "--ui-info"],
+                            capture_output=True, text=True, check=True)
+    assert f"LocalMind v{__version__}" in result.stdout
+    assert "Running from: Python source" in result.stdout
+    assert str(root / "localmind/ui/main_window.py") in result.stdout
+    assert str(root / "localmind/ui/theme.py") in result.stdout
+
+
+def test_custom_appearance_round_trips_in_encrypted_settings(tmp_path):
+    path = tmp_path / secure.VAULT_NAME
+    secure.initialize(path, PASSPHRASE)
+    config = replace(Config(), theme="system", accent="#5641e9", button_style="Pill",
+                     density="Compact", font_size="Large")
+    with closing(secure.unlock(path, PASSPHRASE)) as vault:
+        Repository(vault).save_config(config)
+    assert b"#5641e9" not in path.read_bytes()
+    with closing(secure.unlock(path, PASSPHRASE)) as vault:
+        assert Repository(vault).config() == config
 
 
 def test_migration_includes_wal_and_preserves_legacy(tmp_path):
@@ -97,6 +147,28 @@ def test_migration_includes_wal_and_preserves_legacy(tmp_path):
         assert_data(Repository(db))
     with closing(secure.unlock(path, PASSPHRASE)) as db:
         assert_data(Repository(db))
+
+
+@pytest.mark.parametrize("backup", [False, True])
+@pytest.mark.parametrize("schema, message", [
+    ("CREATE VIEW additional_view AS SELECT 1", "Unsupported trigger or view"),
+    ("CREATE TRIGGER additional_trigger BEFORE INSERT ON settings BEGIN SELECT 1; END",
+     "Unsupported trigger or view"),
+])
+def test_legacy_import_rejects_unexpected_schema_objects(tmp_path, backup, schema, message):
+    from localmind.storage.recovery import initialize_from_source
+
+    source = tmp_path / secure.LEGACY_NAME
+    if backup:
+        source = tmp_path / "legacy-backups" / "localmind-example.sqlite3"
+    path = tmp_path / secure.VAULT_NAME
+    with closing(open_database(source)) as connection:
+        connection.execute(schema)
+    before = source.read_bytes()
+    with pytest.raises(sqlite3.DatabaseError, match=message):
+        initialize_from_source(path, PASSPHRASE, tmp_path, source)
+    assert source.read_bytes() == before
+    assert not path.exists()
 
 
 def test_migration_aborts_on_writer_or_failure(tmp_path, monkeypatch):

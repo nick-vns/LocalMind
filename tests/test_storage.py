@@ -129,6 +129,19 @@ def test_export_is_private_and_refuses_overwrite(tmp_path):
     assert not list(tmp_path.rglob(".localmind-export-*"))
 
 
+def test_export_refuses_private_directory_alias(tmp_path):
+    from localmind.services.conversation_export import export_conversation
+
+    private = tmp_path / "Private"
+    private.mkdir()
+    alias = tmp_path / "private"
+    if not alias.exists():
+        pytest.skip("Case-sensitive filesystem")
+    with pytest.raises(ValueError, match="outside"):
+        export_conversation(alias / "example.txt", "Example", [], private)
+    assert not list(private.iterdir())
+
+
 def test_memory_switch_persists_and_defaults_to_enabled(db):
     from dataclasses import replace
 

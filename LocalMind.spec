@@ -8,6 +8,7 @@ version = run_path(str(Path(SPECPATH) / "localmind" / "__init__.py"))["__version
 analysis = Analysis(
     ["main.py"],
     pathex=[SPECPATH],
+    datas=[(str(Path(SPECPATH) / "localmind/ui/assets/settings.png"), "localmind/ui/assets")],
 )
 archive = PYZ(analysis.pure)
 executable = EXE(

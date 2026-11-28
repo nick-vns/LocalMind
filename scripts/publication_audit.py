@@ -9,12 +9,12 @@ import subprocess
 FORBIDDEN = re.compile(
     r"(?:^\.env(?:\.|$)|^\._|^\.localmind-(?:encrypted|verify|export)-|"
     r"\.(?:db|sqlite3?|vault)(?:[-.]|$)|\.log(?:\.|$)|"
-    r"\.(?:bak|backup|dmp|crash|ips|tmp|pem|key|p12|py[cod]|gguf)$|"
+    r"\.(?:bak|backup|dmp|crash|ips|tmp|pem|key|p12|pfx|py[cod]|gguf)$|"
     r"\.localmind-export\.txt$)", re.IGNORECASE,
 )
 DIRECTORIES = {
     ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache",
-    "legacy-backups", "build", "dist", ".ollama", "logs",
+    "legacy-backups", "vault-archives", "build", "dist", ".ollama", "logs",
 }
 FILENAMES = {".ds_store", "localmind.lock", "id_ed25519", "id_rsa"}
 SIGNATURES = (

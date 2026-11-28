@@ -38,7 +38,7 @@ def main():
             private_path(logs, directory=True)
             for old_log in logs.glob("localmind.log*"):
                 private_path(old_log)
-        apply_theme("dark")
+        apply_theme("system")
         session = Session(app, directory)
         session.show_unlock()
         return app.exec()

@@ -11,7 +11,7 @@ from .migrations import migrate
 from .secure import (
     LEGACY_NAME, VAULT_NAME, create_verified, initialize, legacy_counts,
     memory_database, private_path, publish, sync_directory, validate_passphrase,
-    verify_database,
+    verify_database, verify_legacy_schema,
 )
 
 RECOVERY_NAME = re.compile(r"localmind-recovery-([1-9][0-9]{0,17})\.vault")
@@ -53,6 +53,7 @@ def import_backup(destination, passphrase, source):
            for suffix in ("-wal", "-shm", "-journal")):
         raise OSError("A migration backup must be a standalone SQLite snapshot.")
     with closing(memory_database(read_owned_file(source))) as db:
+        verify_legacy_schema(db)
         verify_database(db)
         counts = legacy_counts(db)
         migrate(db)

@@ -16,10 +16,12 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSplitter,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
+from localmind import __version__
 from localmind.core.config import GIB, LOW_MEMORY_MODEL, physical_memory
 from localmind.core.paths import data_directory
 from localmind.services.chat_service import build_context
@@ -59,8 +61,9 @@ class MainWindow(QMainWindow):
         self.replace_id = None
         self.closing = False
         self.locking = False
-        self.setWindowTitle("LocalMind")
-        self.setMinimumSize(760, 520)
+        self.expanded_sidebar_width = 248
+        self.setWindowTitle(f"LocalMind v{__version__}")
+        self.setMinimumSize(800, 540)
         self.resize(1120, 760)
 
         root = QWidget()
@@ -78,20 +81,21 @@ class MainWindow(QMainWindow):
         self.sidebar_toggle.setChecked(True)
         header_layout.addWidget(self.sidebar_toggle)
         header_layout.addStretch()
-        privacy = QLabel("Encrypted vault · Local only")
+        privacy = QLabel("Local only")
         privacy.setObjectName("privacyStatus")
         privacy.setToolTip("LocalMind sends prompts over loopback only and requires Ollama cloud to be disabled.")
         header_layout.addWidget(privacy)
         self.connection = QLabel()
         self.connection.setObjectName("connectionStatus")
+        self.connection.setWordWrap(True)
         header_layout.addWidget(self.connection)
         self.set_connection("Ollama: Checking…", "checking")
         self.lock_button = QPushButton("Lock")
+        self.lock_button.setToolTip("Lock LocalMind and cancel any active generation")
         self.lock_button.clicked.connect(self.lock_requested.emit)
         header_layout.addWidget(self.lock_button)
-        layout.addWidget(header)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter = self.splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setObjectName("workspaceSplitter")
         splitter.setChildrenCollapsible(False)
         layout.addWidget(splitter, 1)
@@ -103,10 +107,11 @@ class MainWindow(QMainWindow):
         splitter.addWidget(workspace)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([248, 872])
+        splitter.setSizes([self.expanded_sidebar_width, 872])
         main = QVBoxLayout(workspace)
         main.setContentsMargins(0, 0, 0, 0)
         main.setSpacing(0)
+        main.addWidget(header)
         toolbar = QWidget()
         toolbar.setObjectName("modelToolbar")
         top = QHBoxLayout(toolbar)
@@ -114,17 +119,20 @@ class MainWindow(QMainWindow):
         top.setSpacing(UI.sm)
         self.models = QComboBox()
         self.models.setAccessibleName("Ollama model")
-        self.models.setMinimumContentsLength(14)
-        self.models.setMaximumWidth(360)
+        self.models.setMinimumContentsLength(4)
+        self.models.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.models.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.models.setPlaceholderText("Choose model")
+        self.models.view().setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.models.setToolTip("Choose an installed local Ollama model")
         self.refresh = QPushButton("Refresh")
+        self.refresh.setToolTip("Check Ollama and refresh the list of installed models")
         self.unload_button = QPushButton("Unload Model")
+        self.unload_button.setToolTip("Free the memory used by the selected model")
         model_label = QLabel("Model")
         model_label.setBuddy(self.models)
         top.addWidget(model_label)
         top.addWidget(self.models, 1)
-        top.addStretch()
         top.addWidget(self.refresh)
         top.addWidget(self.unload_button)
         self.chat = ChatWidget()
@@ -135,12 +143,14 @@ class MainWindow(QMainWindow):
         self.setup_help.setTextFormat(Qt.TextFormat.PlainText)
         self.setup_help.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.setup_help.setWordWrap(True)
+        self.setup_help.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         main.addWidget(self.setup_help)
         self.setup_help.hide()
         self.model_notice = QLabel()
         self.model_notice.setObjectName("modelNotice")
         self.model_notice.setTextFormat(Qt.TextFormat.PlainText)
         self.model_notice.setWordWrap(True)
+        self.model_notice.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         main.addWidget(self.model_notice)
         self.model_notice.hide()
         main.addWidget(self.chat, 1)
@@ -148,9 +158,9 @@ class MainWindow(QMainWindow):
         self.sidebar.new.clicked.connect(self.new_chat)
         self.sidebar.history.currentItemChanged.connect(self.select_chat)
         self.sidebar.search.textChanged.connect(self.filter_chats)
-        self.sidebar.rename.clicked.connect(self.rename_chat)
-        self.sidebar.export.clicked.connect(self.export_chat)
-        self.sidebar.delete.clicked.connect(self.delete_chat)
+        self.sidebar.rename.triggered.connect(self.rename_chat)
+        self.sidebar.export.triggered.connect(self.export_chat)
+        self.sidebar.delete.triggered.connect(self.delete_chat)
         self.sidebar.settings.clicked.connect(self.settings)
         self.sidebar.memory.clicked.connect(self.memory)
         self.chat.send.clicked.connect(self.send)
@@ -177,7 +187,11 @@ class MainWindow(QMainWindow):
         self.refresh_models()
 
     def set_sidebar_visible(self, visible):
-        self.sidebar.setVisible(visible)
+        if not visible:
+            self.expanded_sidebar_width = self.sidebar.width()
+        self.sidebar.set_collapsed(not visible)
+        active_width = self.expanded_sidebar_width if visible else self.sidebar.minimumWidth()
+        self.splitter.setSizes([active_width, self.splitter.width() - active_width])
         self.sidebar_toggle.setText("Hide Sidebar" if visible else "Show Sidebar")
 
     def focus_search(self):
@@ -254,11 +268,13 @@ class MainWindow(QMainWindow):
         self.chat.stop.setVisible(self.generation is not None)
         self.chat.stop.setEnabled(self.generation is not None and not self.generation.stopped)
         self.stop_shortcut.setEnabled(self.chat.stop.isEnabled())
-        for widget in (self.sidebar.new, self.sidebar.search, self.sidebar.history, self.sidebar.settings, self.sidebar.memory):
+        for widget in (self.sidebar.new, self.sidebar.search, self.sidebar.history, self.sidebar.settings,
+                       self.sidebar.memory):
             widget.setEnabled(idle)
         self.sidebar.rename.setEnabled(idle and selected)
         self.sidebar.export.setEnabled(idle and selected)
         self.sidebar.delete.setEnabled(idle and selected)
+        self.sidebar.actions.setEnabled(idle and selected)
         self.models.setEnabled(idle and self.discovery is None and bool(self.models.count()))
         self.refresh.setEnabled(idle and self.discovery is None)
         self.unload_button.setEnabled(can_chat)
@@ -351,6 +367,7 @@ class MainWindow(QMainWindow):
 
     def update_model_notice(self):
         model = self.models.currentText()
+        self.models.setToolTip(model or "Choose an installed local Ollama model")
         mode = "Low Memory Mode is on. " if self.config.low_memory else ""
         if not model and self.models.count():
             notice = f"{mode}Choose an installed model before sending."
@@ -475,18 +492,20 @@ class MainWindow(QMainWindow):
     def settings(self):
         models = [self.models.itemText(index) for index in range(self.models.count())]
         dialog = SettingsDialog(self.config, self, models)
+        dialog.appearance_preview.connect(apply_theme)
         dialog.change_passphrase.clicked.connect(self.passphrase_requested.emit)
         dialog.lock_now.clicked.connect(self.lock_requested.emit)
         dialog.manage_memory.clicked.connect(lambda: self.memory(parent=dialog))
         try:
             if dialog.exec() and not self.closing:
                 self.save_config(dialog.config)
-                apply_theme(self.config.theme)
                 self.select_model()
                 self.chat.status.setText("Settings saved.")
         except (OSError, sqlite3.Error):
             self.database_error()
         finally:
+            if not self.closing:
+                apply_theme(self.config)
             dialog.deleteLater()
 
     def memory(self, *, parent=None):
@@ -640,6 +659,7 @@ class MainWindow(QMainWindow):
     def begin_lock(self):
         self.locking = True
         self.closing = True
+        apply_theme(self.config)
         self.timer.stop()
         self.stop()
         if self.discovery is not None:
@@ -655,7 +675,7 @@ class MainWindow(QMainWindow):
             modal = next_modal
         self.hide()
         self.chat.composer.clear()
-        self.chat.title.clear()
+        self.chat.title.setText("")
         self.chat.status.clear()
         self.chat.render([], False)
         self.chats.clear()

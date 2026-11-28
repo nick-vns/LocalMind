@@ -3,14 +3,15 @@ import sqlite3
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
+    QHBoxLayout, QInputDialog, QLabel, QListWidget, QListWidgetItem,
     QMessageBox, QPushButton, QVBoxLayout,
 )
 
+from .dialog_layout import ScreenDialog
 from .theme import UI
 
 
-class MemoryDialog(QDialog):
+class MemoryDialog(ScreenDialog):
     def __init__(self, repo, parent, is_closing):
         super().__init__(parent)
         self.repo = repo

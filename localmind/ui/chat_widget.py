@@ -1,5 +1,8 @@
+import re
+from html import escape
+
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QFontDatabase, QTextCharFormat, QTextCursor, QTextDocument, QTextFormat
+from PySide6.QtGui import QFontDatabase, QPainter, QPalette, QTextCharFormat, QTextCursor, QTextDocument, QTextFormat
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea,
     QSizePolicy, QVBoxLayout, QWidget,
@@ -58,7 +61,7 @@ def safe_markdown(text):
             style.setAnchorHref("")
             style.setAnchorNames([])
             cursor.setCharFormat(style)
-    return document.toHtml()
+    return re.sub(r"<body\b[^>]*>", "<body>", document.toHtml(), count=1)
 
 
 class GrowingEditor(QPlainTextEdit):
@@ -101,6 +104,19 @@ class Composer(GrowingEditor):
         super().keyPressEvent(event)
 
 
+class ConversationTitle(QLabel):
+    def setText(self, text):
+        super().setText(text)
+        self.setToolTip(f"<qt>{escape(text)}</qt>" if text else "")
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(QPalette.ColorRole.WindowText))
+        area = self.contentsRect()
+        title = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight, area.width())
+        painter.drawText(area, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, title)
+
+
 class ChatWidget(QWidget):
     def __init__(self):
         super().__init__()
@@ -112,9 +128,9 @@ class ChatWidget(QWidget):
         self.heading.setObjectName("conversationHeader")
         navigation = QHBoxLayout(self.heading)
         navigation.setContentsMargins(UI.xl, UI.md, UI.xl, UI.md)
-        self.title = QLabel()
+        self.title = ConversationTitle()
         self.title.setTextFormat(Qt.TextFormat.PlainText)
-        self.title.setWordWrap(True)
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.title.setObjectName("chatTitle")
         navigation.addWidget(self.title, 1)
         self.older = QPushButton("Older messages")
@@ -139,6 +155,7 @@ class ChatWidget(QWidget):
         self.send.setToolTip("Enter to send · Shift+Enter for a new line")
         self.stop = QPushButton("Stop")
         self.regenerate = QPushButton("Regenerate")
+        self.regenerate.setToolTip("Retry the latest prompt")
         self.regenerate.setProperty("quiet", True)
         self.composer = Composer(self.send)
         self.composer.setAccessibleName("Message")
@@ -248,6 +265,7 @@ class ChatWidget(QWidget):
             copy = QPushButton("Copy")
             copy.setProperty("quiet", True)
             copy.setAccessibleName("Copy response")
+            copy.setToolTip("Copy this response as text")
             copy.clicked.connect(lambda: self.copy_response(copy, text))
             header.addWidget(copy)
         layout.addLayout(header)
@@ -260,6 +278,8 @@ class ChatWidget(QWidget):
             self.pending = body
         else:
             body = QLabel()
+            if role == "user":
+                body.setObjectName("userMessage")
             body.setTextFormat(Qt.TextFormat.RichText if role == "assistant" else Qt.TextFormat.PlainText)
             body.setText(safe_markdown(text) if role == "assistant" else text)
             body.setWordWrap(True)

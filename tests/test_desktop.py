@@ -10,8 +10,8 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QPalette
+from PySide6.QtCore import QPoint, QRect, Qt, QTimer
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtTest import QTest
 
 from localmind import __version__
@@ -21,7 +21,7 @@ from localmind.storage.repositories import Repository
 from localmind.ui.chat_widget import Composer, safe_markdown
 from localmind.ui.main_window import MainWindow
 from localmind.ui.settings_dialog import SettingsDialog
-from localmind.ui.theme import THEMES, UI, apply_theme
+from localmind.ui.theme import THEMES, UI, Appearance, apply_theme, contrast
 
 
 def wait_for(app, predicate):
@@ -82,6 +82,8 @@ def test_forgot_passphrase_requires_confirmation(tmp_path, monkeypatch):
 
 
 def test_desktop_chat_stream_restart_and_stop(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QPushButton
+
     prompts = []
     requests = []
 
@@ -121,11 +123,16 @@ def test_desktop_chat_stream_restart_and_stop(tmp_path, monkeypatch):
         assert not window.chat.regenerate.isEnabled()
         wait_for(app, lambda: window.generation is None)
         assert repo.messages(window.chat_id)[-1]["content"] == "First second"
+        copy = next(button for button in window.chat.findChildren(QPushButton)
+                    if button.accessibleName() == "Copy response")
+        copy.click()
+        assert app.clipboard().text() == "First second"
+        assert copy.text() == "Copied"
         assert requests == [{"num_ctx": 2048, "keep_alive": 0}]
         assert "Use concise language." in prompts[0][0]["content"]
         assert "Disabled." not in prompts[0][0]["content"]
         monkeypatch.setattr("localmind.ui.main_window.QInputDialog.getText", lambda *a, **k: ("Renamed", True))
-        window.sidebar.rename.click()
+        window.sidebar.rename.trigger()
         window.chat.regenerate.click()
         wait_for(app, lambda: window.generation is None)
         assert len(repo.messages(window.chat_id)) == 2
@@ -133,7 +140,7 @@ def test_desktop_chat_stream_restart_and_stop(tmp_path, monkeypatch):
         window.chat.send.click()
         wait_for(app, lambda: window.chat.pending is not None and "First" in window.chat.pending.toPlainText())
         assert window.chat.stop.isEnabled()
-        QTest.keyClick(window, Qt.Key.Key_Escape)
+        window.chat.stop.click()
         wait_for(app, lambda: window.generation is None)
         assert repo.messages(window.chat_id)[-1]["content"] == "First"
     finally:
@@ -148,8 +155,11 @@ def test_desktop_chat_stream_restart_and_stop(tmp_path, monkeypatch):
         wait_for(app, lambda: reopened.discovery is None)
         assert reopened.chat.title.text() == "Renamed"
         assert len(repo.messages(reopened.chat_id)) == 4
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+        reopened.sidebar.delete.trigger()
+        assert len(repo.conversations()) == 1
         monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
-        reopened.sidebar.delete.click()
+        reopened.sidebar.delete.trigger()
         assert repo.conversations() == []
     finally:
         reopened.close()
@@ -283,6 +293,53 @@ def test_v2_version_composer_shortcuts_and_safe_markdown():
     app.processEvents()
 
 
+def test_passphrase_dialog_confirmation_and_visibility():
+    from PySide6.QtWidgets import QLineEdit
+
+    from localmind.ui.session import PassphraseDialog
+
+    app = QApplication.instance() or QApplication([])
+    submitted = []
+    dialog = PassphraseDialog("Create vault", "Test vault", ("Passphrase", "Confirm"),
+                              lambda value, _: submitted.append(value), new_passphrase=True)
+    dialog.show()
+    try:
+        dialog.reveal.click()
+        assert all(field.echoMode() == QLineEdit.EchoMode.Normal for field in dialog.fields)
+        for field in dialog.fields:
+            field.setText("1234567")
+        dialog.submit()
+        assert "Minimum 8 characters." in dialog.notice.text()
+        assert not submitted and not dialog.reveal.isChecked()
+        dialog.fields[0].setText("猫 aβ 🌲  ")
+        dialog.submit()
+        assert "do not match" in dialog.notice.text()
+        dialog.fields[1].setText(dialog.fields[0].text())
+        dialog.submit()
+        assert submitted == ["猫 aβ 🌲  "]
+        assert all(not field.text() for field in dialog.fields)
+    finally:
+        dialog.close()
+        app.processEvents()
+
+
+def test_appearance_system_mode_and_contrast():
+    app = QApplication.instance() or QApplication([])
+    apply_theme(Appearance(theme="system", accent="#eeeeee", button_style="Square"))
+    manager = app.localmind_theme_manager
+    try:
+        for mode, scheme in (("dark", Qt.ColorScheme.Dark), ("light", Qt.ColorScheme.Light)):
+            manager.system_changed(scheme)
+            palette = app.palette()
+            assert palette.color(QPalette.ColorRole.Window).name() == THEMES[mode].window
+            assert contrast(palette.color(QPalette.ColorRole.Highlight).name(),
+                            palette.color(QPalette.ColorRole.HighlightedText).name()) >= 4.5
+            assert contrast(palette.color(QPalette.ColorRole.Link).name(), THEMES[mode].panel) >= 4.5
+        assert "border-radius: 2px; background:" in app.styleSheet()
+    finally:
+        apply_theme("dark")
+
+
 def test_history_pages_and_explicit_model_actions(tmp_path, monkeypatch):
     unloaded = []
     available = [LOW_MEMORY_MODEL, "qwen3.5:4b"]
@@ -375,9 +432,10 @@ def test_workspace_shortcuts_resize_and_settings_persist(tmp_path, monkeypatch):
         assert window.chat.scroll.height() > 100
         assert window.chat.composer.isVisible()
         window.sidebar_toggle.click()
-        assert window.sidebar.isHidden()
+        assert window.sidebar.controls.isHidden()
+        assert window.sidebar.settings.isVisible() and not window.sidebar.settings.text()
         QTest.keyClick(window, Qt.Key.Key_K, Qt.KeyboardModifier.ControlModifier)
-        assert window.sidebar.isVisible() and window.sidebar.search.hasFocus()
+        assert window.sidebar.controls.isVisible() and window.sidebar.search.hasFocus()
         QTest.keyClick(window, Qt.Key.Key_N, Qt.KeyboardModifier.ControlModifier)
         second = window.chat_id
         assert second != first and len(repo.conversations()) == 2
@@ -403,22 +461,53 @@ def test_workspace_shortcuts_resize_and_settings_persist(tmp_path, monkeypatch):
         wait_for(app, lambda: window.chat.composer.height() == UI.composer_min)
 
         seen = []
+        previews = []
+
+        def cancel_preview():
+            dialog = app.activeModalWidget()
+            if isinstance(dialog, SettingsDialog):
+                dialog.sections.setCurrentText("Appearance")
+                previews.append(dialog.tabs.tabText(dialog.tabs.currentIndex()))
+                dialog.theme.setCurrentText("Light")
+                previews.append(app.palette().color(QPalette.ColorRole.Window).name())
+                dialog.reject()
+
+        QTimer.singleShot(0, cancel_preview)
+        window.sidebar.settings.click()
+        assert previews == ["Appearance", THEMES["light"].window]
+        assert app.palette().color(QPalette.ColorRole.Window).name() == THEMES["dark"].window
+        assert repo.config().theme == "dark"
+        window.activateWindow()
+        wait_for(app, window.isActiveWindow)
+
+        monkeypatch.setattr("localmind.ui.settings_dialog.QColorDialog.getColor", lambda *_: QColor("#7637c8"))
 
         def configure():
             dialog = app.activeModalWidget()
             if isinstance(dialog, SettingsDialog):
-                seen.extend(dialog.tabs.tabText(i) for i in range(dialog.tabs.count()))
+                seen.extend(dialog.tabs.tabText(i).replace("&&", "&") for i in range(dialog.tabs.count()))
                 dialog.theme.setCurrentText("Light")
+                dialog.tabs.setCurrentIndex(dialog.appearance_index)
+                dialog.choose_accent.click()
+                dialog.button_style.setCurrentText("Pill")
+                dialog.density.setCurrentText("Compact")
+                dialog.font_size.setCurrentText("Large")
                 dialog.startup.setChecked(False)
                 dialog.default_model.setCurrentIndex(dialog.default_model.findData("small:latest"))
                 dialog.accept()
 
         QTimer.singleShot(0, configure)
         QTest.keyClick(window, Qt.Key.Key_Comma, Qt.KeyboardModifier.ControlModifier)
-        assert seen == ["General", "AI Models", "Privacy & Security", "Memory", "About"]
+        assert seen == ["General", "Appearance", "AI Models", "Privacy & Security", "Memory", "About"]
         assert repo.config().theme == "light" and repo.config().model == "small:latest"
         assert not repo.config().reopen_last_chat
         assert app.palette().color(QPalette.ColorRole.Window).name() == THEMES["light"].window
+        assert app.palette().color(QPalette.ColorRole.Highlight).name() == "#7637c8"
+        assert "border-radius: 11px; background:" in app.styleSheet()
+        assert app.font().pixelSize() == 16
+        assert (repo.config().accent, repo.config().button_style, repo.config().density, repo.config().font_size) == (
+            "#7637c8", "Pill", "Compact", "Large",
+        )
         reopened = MainWindow(repo, repo.config())
         try:
             wait_for(app, lambda: reopened.discovery is None)
@@ -431,3 +520,89 @@ def test_workspace_shortcuts_resize_and_settings_persist(tmp_path, monkeypatch):
         wait_for(app, lambda: window.discovery is None)
         db.close()
         apply_theme("dark")
+
+
+@pytest.mark.parametrize("scale", [100, 125, 150, 175, 200])
+def test_responsive_sidebar_and_dialogs_at_font_scale(tmp_path, monkeypatch, scale):
+    from PySide6.QtWidgets import QScrollArea
+
+    from localmind.ui.memory_dialog import MemoryDialog
+
+    long_model = "local:" + "longmodelname" * 12
+
+    class FakeOllama:
+        def __init__(self, endpoint):
+            pass
+
+        async def models(self):
+            return [long_model]
+
+    monkeypatch.setattr("localmind.ui.main_window.OllamaClient", FakeOllama)
+    app = QApplication.instance() or QApplication([])
+    previous_font = app.font()
+    db = open_database(tmp_path / "responsive.sqlite3")
+    repo = Repository(db)
+    for index in range(40):
+        repo.rename(repo.create_conversation(long_model), f"{index} " + "A very long conversation title " * 12)
+    repo.save_memory("A long memory entry that wraps. " * 9, True)
+    repo.save_config(replace(repo.config(), model=long_model))
+    window = MainWindow(repo, repo.config())
+    window.show()
+    try:
+        wait_for(app, lambda: window.discovery is None)
+        assert window.models.currentText() == long_model
+        assert "Chat Actions" == window.sidebar.actions.text()
+        assert not window.sidebar.settings.icon().isNull()
+        for mode in ("dark", "light"):
+            apply_theme(mode)
+            font = app.font()
+            font.setPixelSize(round(14 * scale / 100))
+            app.setFont(font)
+            for width, height in ((800, 540), (1440, 900)):
+                window.resize(width, height)
+                app.processEvents()
+                assert (window.width(), window.height()) == (width, height)
+                for widget in (window.sidebar.new, window.sidebar.search, window.sidebar.history,
+                               window.sidebar.actions, window.sidebar.memory, window.sidebar.settings,
+                               window.models, window.refresh, window.unload_button, window.lock_button,
+                               window.chat.composer, window.chat.send):
+                    assert widget.isVisible()
+                    assert widget.parentWidget().rect().contains(widget.geometry()), widget
+                    if hasattr(widget, "text") and widget.text() and widget is not window.sidebar.search:
+                        assert widget.width() >= widget.minimumSizeHint().width(), widget
+                assert window.chat.scroll.height() >= 70
+                window.sidebar_toggle.click()
+                app.processEvents()
+                assert window.sidebar.controls.isHidden()
+                assert window.sidebar.settings.isVisible() and window.sidebar.settings.text() == ""
+                assert window.sidebar.settings.accessibleName() == "Settings"
+                assert window.sidebar.rect().contains(window.sidebar.settings.geometry())
+                assert window.splitter.widget(1).x() <= window.sidebar.width() + window.splitter.handleWidth()
+                for widget in (window.lock_button, window.models, window.unload_button, window.sidebar.settings):
+                    assert window.rect().contains(QRect(widget.mapTo(window, QPoint()), widget.size()))
+                window.sidebar_toggle.click()
+                app.processEvents()
+
+            for dialog in (SettingsDialog(repo.config(), window, [long_model]),
+                           MemoryDialog(repo, window, lambda: False)):
+                dialog.resize(700, 380)
+                dialog.show()
+                try:
+                    app.processEvents()
+                    assert dialog.screen().availableGeometry().contains(dialog.frameGeometry())
+                    if isinstance(dialog, SettingsDialog):
+                        dialog.sections.setCurrentText("AI Models")
+                        app.processEvents()
+                        page = dialog.tabs.currentWidget()
+                        assert isinstance(page, QScrollArea)
+                        assert page.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+                        if scale == 200:
+                            assert page.verticalScrollBar().maximum() > 0
+                finally:
+                    dialog.close()
+    finally:
+        window.close()
+        wait_for(app, lambda: window.discovery is None)
+        db.close()
+        apply_theme("dark")
+        app.setFont(previous_font)

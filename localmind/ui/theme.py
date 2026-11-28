@@ -1,8 +1,11 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
+from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtGui import QColor, QFontDatabase, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QTabBar
+
+from localmind.core.config import ACCENTS
 
 
 @dataclass(frozen=True)
@@ -12,17 +15,10 @@ class Metrics:
     md: int = 12
     lg: int = 16
     xl: int = 24
-    radius: int = 8
-    card_radius: int = 14
-    border: int = 1
-    control_height: int = 20
     composer_min: int = 54
     composer_max: int = 160
     stream_max: int = 280
-    message_width: int = 800
-    title_px: int = 20
-    brand_px: int = 18
-    body_px: int = 14
+    message_width: int = 790
 
 
 class Colors(NamedTuple):
@@ -31,114 +27,209 @@ class Colors(NamedTuple):
     panel: str
     border: str
     ink: str
-    subdued: str
-    accent: str
-    accent_ink: str
+    muted: str
     hover: str
-    tint: str
-    selected: str
-    warning: str
+
+
+@dataclass(frozen=True)
+class Appearance:
+    theme: str = "dark"
+    accent: str = "Ocean Blue"
+    button_style: str = "Rounded"
+    density: str = "Comfortable"
+    font_size: str = "Medium"
 
 
 UI = Metrics()
 THEMES = {
-    "dark": Colors("#181a1d", "#1e2124", "#24272b", "#3b4046", "#eef0f1", "#aeb7bf",
-                   "#85d5bb", "#102b22", "#2d3438", "#253a34", "#2b453c", "#ffcd8a"),
-    "light": Colors("#faf9f7", "#f0f0ed", "#ffffff", "#d0d7d2", "#1a2623", "#4f625b",
-                    "#17654e", "#ffffff", "#e7efeb", "#e5f0ea", "#d9eae2", "#855016"),
+    "dark": Colors("#181c23", "#212834", "#222731", "#414a59", "#f0f3f9", "#b3bfce", "#333c4c"),
+    "light": Colors("#faf9f6", "#eaeef3", "#ffffff", "#bfc8d4", "#1d293d", "#526176", "#dce5f0"),
 }
 
 
-def apply_theme(theme):
-    window, sidebar, panel, border, ink, subdued, accent, accent_ink, hover, tint, selected, warning = THEMES[theme]
-    focus = accent
+def mix(first, second, ratio):
+    return QColor.fromRgbF(*(a + (b - a) * ratio for a, b in zip(
+        QColor(first).getRgbF()[:3], QColor(second).getRgbF()[:3],
+    ))).name()
+
+
+def luminance(value):
+    channels = QColor(value).getRgbF()[:3]
+    linear = [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in channels]
+    return sum(c * weight for c, weight in zip(linear, (.2126, .7152, .0722)))
+
+
+def contrast(first, second):
+    dark, light = sorted((luminance(first), luminance(second)))
+    return (light + .05) / (dark + .05)
+
+
+def readable_accent(accent, *surfaces):
+    target = max(("#000000", "#ffffff"), key=lambda ink: min(contrast(ink, s) for s in surfaces))
+    for step in range(21):
+        candidate = mix(accent, target, step / 20)
+        if all(contrast(candidate, surface) >= 4.5 for surface in surfaces):
+            return candidate
+    return target
+
+
+class ThemeManager(QObject):
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.appearance = None
+        self.scheme = Qt.ColorScheme.Unknown
+        self.app.installEventFilter(self)
+        self.app.styleHints().colorSchemeChanged.connect(self.system_changed)
+
+    def eventFilter(self, obj, event):
+        if event.type() in (QEvent.Type.Polish, QEvent.Type.EnabledChange) and isinstance(
+            obj, (QAbstractButton, QComboBox, QTabBar),
+        ):
+            obj.setCursor(Qt.CursorShape.PointingHandCursor if obj.isEnabled() else Qt.CursorShape.ArrowCursor)
+        return False
+
+    def system_changed(self, scheme):
+        if self.appearance is not None and self.appearance.theme == "system":
+            self.render(self.appearance, scheme)
+
+    def apply(self, appearance):
+        self.render(appearance, self.app.styleHints().colorScheme())
+
+    def render(self, appearance, scheme):
+        if (appearance, scheme) == (self.appearance, self.scheme):
+            return
+        self.appearance, self.scheme = appearance, scheme
+        mode = appearance.theme
+        if mode == "system":
+            mode = "dark" if scheme == Qt.ColorScheme.Dark else "light"
+        colors = THEMES[mode]
+        accent = QColor(ACCENTS.get(appearance.accent, appearance.accent)).name()
+        accent_ink = max(("#000000", "#ffffff"), key=lambda ink: contrast(ink, accent))
+        self.app.setProperty("localmindTheme", mode)
+        self.app.setProperty("localmindAccent", accent)
+        self.app.setProperty("localmindButtonStyle", appearance.button_style)
+        palette = QPalette()
+        for role, color in {
+            "Window": colors.window, "Base": colors.panel, "AlternateBase": colors.sidebar,
+            "WindowText": colors.ink, "Text": colors.ink, "Button": colors.panel,
+            "ButtonText": colors.ink, "Highlight": accent, "HighlightedText": accent_ink,
+            "PlaceholderText": colors.muted, "Link": readable_accent(accent, colors.panel),
+        }.items():
+            palette.setColor(getattr(QPalette.ColorRole, role), QColor(color))
+        for role in (QPalette.ColorRole.ButtonText, QPalette.ColorRole.Text):
+            palette.setColor(QPalette.ColorGroup.Disabled, role, QColor(colors.muted))
+        font = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont)
+        font.setPixelSize({"Small": 12, "Medium": 14, "Large": 16}[appearance.font_size])
+        self.app.setPalette(palette)
+        self.app.setFont(font)
+        self.app.setStyleSheet(stylesheet(appearance, colors, accent, accent_ink))
+
+
+def apply_theme(config):
+    if isinstance(config, str):
+        appearance = replace(Appearance(), theme=config)
+    elif isinstance(config, Appearance):
+        appearance = config
+    else:
+        appearance = Appearance(config.theme, config.accent, config.button_style, config.density, config.font_size)
     app = QApplication.instance()
-    palette = QPalette()
-    for role, color in {
-        "Window": window, "Base": panel, "AlternateBase": sidebar, "WindowText": ink,
-        "Text": ink, "Button": panel, "ButtonText": ink, "Highlight": accent,
-        "HighlightedText": accent_ink, "PlaceholderText": subdued, "Link": focus,
-    }.items():
-        palette.setColor(getattr(QPalette.ColorRole, role), QColor(color))
-    palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, QColor(subdued))
-    app.setPalette(palette)
-    app.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont))
-    app.setStyleSheet(f"""
-        QWidget#appHeader {{ background: {panel}; border-bottom: {UI.border}px solid {border}; }}
-        QWidget#modelToolbar, QWidget#conversationHeader {{
-            background: {window}; border-bottom: {UI.border}px solid {border};
-        }}
+    manager = getattr(app, "localmind_theme_manager", None)
+    if manager is None:
+        manager = app.localmind_theme_manager = ThemeManager(app)
+    manager.apply(appearance)
+
+
+def stylesheet(config, colors, accent, accent_ink):
+    window, sidebar, panel, border, ink, muted, hover = colors
+    selection = mix(sidebar, accent, .20)
+    selection_ink = ink if contrast(ink, selection) >= 4.5 else readable_accent(ink, selection)
+    bubble = mix(panel, accent, .12)
+    bubble_ink = ink if contrast(ink, bubble) >= 4.5 else readable_accent(ink, bubble)
+    focus = readable_accent(accent, window, sidebar, panel, selection, bubble)
+    pressed = mix(panel, accent, .23)
+    primary_hover = mix(accent, accent_ink, .08)
+    primary_pressed = mix(accent, accent_ink, .16)
+    def primary_ink(background):
+        return max(("#000000", "#ffffff"), key=lambda foreground: contrast(foreground, background))
+    compact = config.density == "Compact"
+    py, height = (3, 17) if compact else (5, 22)
+    radius = {"Rounded": 8, "Square": 2, "Pill": (height + 2 * py) // 2}[config.button_style]
+    title = {"Small": 21, "Medium": 24, "Large": 27}[config.font_size]
+    warning = "#ffc990" if window == THEMES["dark"].window else "#883c23"
+    return f"""
+        QWidget#appHeader, QWidget#conversationHeader, QWidget#modelToolbar {{ background: {window}; }}
+        QWidget#appHeader {{ border-bottom: 1px solid {border}; }}
         QWidget#sidebar {{ background: {sidebar}; }}
         QSplitter#workspaceSplitter::handle {{ background: {border}; width: 2px; }}
-        QLabel#brand {{ font-size: {UI.brand_px}px; font-weight: 700; color: {ink}; }}
-        QLabel#chatTitle, QLabel#dialogHeading {{ font-size: {UI.title_px}px; font-weight: 650; color: {ink}; }}
-        QLabel#sectionHeading {{ font-weight: 650; color: {subdued}; padding-top: 6px; }}
-        QLabel#sidebarEmpty, QLabel#chatStatus {{ color: {subdued}; }}
+        QLabel#brand {{ font-size: {title}px; font-weight: 750; color: {ink}; }}
+        QLabel#chatTitle, QLabel#dialogHeading, QLabel#empty {{
+            font-size: {title}px; font-weight: 700; color: {ink};
+        }}
+        QLabel#sectionHeading {{ color: {muted}; font-weight: 700; }}
+        QLabel#sidebarEmpty, QLabel#chatStatus, QLabel#privacyStatus, QLabel#emptyIntro {{ color: {muted}; }}
         QLabel#chatStatus {{ min-height: 16px; }}
-        QLabel#empty {{ color: {subdued}; font-size: {UI.title_px}px; font-weight: 600; }}
-        QLabel#connectionStatus {{
-            color: {subdued}; background: {sidebar}; border-radius: 13px;
-            padding: 5px 10px; font-weight: 600;
+        QLabel#connectionStatus, QLabel#streamingIndicator {{
+            color: {muted}; background: {sidebar}; border-radius: 10px;
+            padding: 2px 8px; font-weight: 650;
         }}
-        QLabel#connectionStatus[state="connected"] {{ color: {focus}; background: {tint}; }}
-        QLabel#connectionStatus[state="unavailable"] {{ color: {warning}; }}
-        QLabel#modelNotice {{ color: {subdued}; padding: 5px 22px; background: {sidebar}; }}
-        QLabel#privacyStatus {{ color: {subdued}; }}
-        QLabel#lockNotice {{ color: {warning}; }}
-        QLabel#emptyIntro {{ color: {subdued}; }}
-        QWidget#settingsPage {{ background: {window}; }}
-        QTabWidget::pane {{ border: {UI.border}px solid {border}; border-radius: {UI.radius}px; }}
-        QTabBar::tab {{ padding: {UI.sm}px {UI.md}px; color: {subdued}; }}
-        QTabBar::tab:selected {{ background: {tint}; color: {ink}; }}
+        QLabel#connectionStatus[state="connected"], QLabel#streamingIndicator {{
+            color: {selection_ink}; background: {selection}; border-left: 2px solid {focus};
+        }}
+        QLabel#connectionStatus[state="unavailable"], QLabel#lockNotice {{ color: {warning}; }}
+        QLabel#modelNotice {{ color: {muted}; padding: 3px 20px; background: {window}; }}
+        QTabWidget::pane {{ border: 1px solid {border}; border-radius: 8px; }}
+        QTabBar::tab {{ margin: 0 2px; padding: {py + 3}px 10px; color: {muted}; }}
+        QTabBar::tab:selected {{ background: {selection}; color: {selection_ink}; border-bottom: 2px solid {focus}; }}
         QTabBar::tab:hover:!selected {{ background: {hover}; }}
-        QLabel#streamingIndicator {{ color: {focus}; font-weight: 650; }}
-        QLabel[messageAuthor="true"] {{ font-weight: 700; }}
-        QWidget[role="user"] {{ background: {tint}; border-radius: {UI.card_radius}px; }}
-        QWidget[role="assistant"] {{
-            background: {panel}; border: {UI.border}px solid {border}; border-radius: {UI.card_radius}px;
-        }}
-        QWidget#composerSurface {{ background: {panel}; border: {UI.border}px solid {border}; border-radius: {UI.card_radius}px; }}
-        QScrollArea#chatScroll {{ border: 0; }}
+        QTabBar:focus {{ border-bottom: 1px solid {focus}; }}
+        QLabel[messageAuthor="true"] {{ color: {focus}; font-weight: 700; }}
+        QWidget[role="user"] {{ background: {bubble}; border: 1px solid {border}; border-radius: 16px; }}
+        QLabel#userMessage {{ color: {bubble_ink}; }}
+        QWidget[role="assistant"] {{ border-left: 2px solid {focus}; }}
+        QWidget#composerSurface {{ background: {panel}; border: 1px solid {border}; border-radius: 12px; }}
+        QScrollArea#chatScroll, QScrollArea#dialogScroll {{ border: 0; }}
         QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QPlainTextEdit {{
-            border: {UI.border}px solid {border}; border-radius: {UI.radius}px; background: {panel}; padding: {UI.xs}px {UI.sm}px; min-height: {UI.control_height}px;
+            border: 1px solid {border}; border-radius: 8px; background: {panel};
+            padding: {py}px 9px; min-height: {height}px;
         }}
-        QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QListWidget:focus {{
-            border-color: {focus};
+        QComboBox:enabled:hover, QLineEdit:enabled:hover {{ border-color: {focus}; }}
+        QComboBox:on {{ background: {pressed}; }}
+        QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QListWidget:focus, QCheckBox:focus {{
+            border: 1px solid {focus};
         }}
-        QPlainTextEdit#messageInput, QPlainTextEdit#streamingText {{
-            border-color: transparent; padding: 4px; font-size: {UI.body_px}px;
-        }}
+        QPlainTextEdit#messageInput, QPlainTextEdit#streamingText {{ border-color: transparent; padding: 4px; }}
         QPlainTextEdit#messageInput:focus {{ border-color: {focus}; }}
-        QListWidget::item {{ padding: 9px 8px; border-radius: 5px; }}
-        QListWidget#conversationList {{ background: {sidebar}; padding: 2px; }}
+        QComboBox:disabled {{ color: {muted}; background: {sidebar}; }}
+        QListWidget::item {{ padding: {py + 2}px 8px; border-radius: 6px; }}
+        QListWidget#conversationList {{ background: {sidebar}; border: 1px solid transparent; padding: 2px; }}
+        QListWidget#conversationList:focus {{ border-color: {focus}; }}
         QListWidget#conversationList::item:hover {{ background: {hover}; }}
-        QListWidget#conversationList::item:selected {{ color: {ink}; background: {selected}; }}
-        QScrollArea#chatScroll QScrollBar:vertical, QListWidget#conversationList QScrollBar:vertical {{
-            background: transparent; width: 9px; margin: 2px 1px;
+        QListWidget#conversationList::item:selected {{
+            color: {selection_ink}; background: {selection}; border-left: 3px solid {focus};
         }}
-        QScrollArea#chatScroll QScrollBar::handle:vertical,
-        QListWidget#conversationList QScrollBar::handle:vertical {{
-            background: {border}; border-radius: 3px; min-height: 28px;
+        QScrollBar:vertical {{ background: transparent; width: 9px; margin: 2px 1px; }}
+        QScrollBar::handle:vertical {{ background: {border}; border-radius: 3px; min-height: 28px; }}
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
+        QPushButton, QToolButton {{
+            padding: {py}px 10px; min-height: {height}px; border: 1px solid {border};
+            border-radius: {radius}px; background: {panel};
         }}
-        QScrollArea#chatScroll QScrollBar::add-line:vertical, QScrollArea#chatScroll QScrollBar::sub-line:vertical,
-        QListWidget#conversationList QScrollBar::add-line:vertical,
-        QListWidget#conversationList QScrollBar::sub-line:vertical {{ height: 0; }}
-        QScrollArea#chatScroll QScrollBar::add-page:vertical, QScrollArea#chatScroll QScrollBar::sub-page:vertical,
-        QListWidget#conversationList QScrollBar::add-page:vertical,
-        QListWidget#conversationList QScrollBar::sub-page:vertical {{ background: transparent; }}
-        QPushButton {{
-            padding: {UI.xs}px {UI.sm}px; min-height: {UI.control_height}px; border: {UI.border}px solid {border}; border-radius: {UI.radius}px; background: {panel};
-        }}
-        QPushButton:hover:enabled {{ background: {hover}; }}
-        QPushButton:focus {{ border-color: {focus}; }}
-        QPushButton:disabled {{ color: {subdued}; background: {sidebar}; }}
         QPushButton[quiet="true"] {{ border-color: transparent; background: transparent; }}
-        QPushButton[quiet="true"]:focus {{ border-color: {focus}; }}
-        QPushButton[quiet="true"]:hover:enabled {{ background: {hover}; }}
+        QPushButton:enabled:hover, QToolButton:enabled:hover {{ background: {hover}; border-color: {focus}; }}
+        QPushButton:enabled:pressed, QToolButton:enabled:pressed, QToolButton:checked {{
+            background: {pressed}; border-color: {focus};
+        }}
+        QPushButton:focus, QToolButton:focus {{ border: 1px solid {focus}; }}
         QPushButton[destructive="true"]:enabled {{ color: {warning}; }}
         QPushButton[primary="true"]:enabled {{
             background: {accent}; border-color: {accent}; color: {accent_ink}; font-weight: 700;
         }}
-        QPushButton[primary="true"]:focus {{ border-color: {ink}; }}
-        QPushButton[primary="true"]:hover:enabled {{ border-color: {ink}; }}
-    """)
+        QPushButton[primary="true"]:enabled:hover {{ background: {primary_hover}; color: {primary_ink(primary_hover)}; }}
+        QPushButton[primary="true"]:enabled:pressed {{
+            background: {primary_pressed}; color: {primary_ink(primary_pressed)};
+        }}
+        QPushButton[primary="true"]:focus {{ border: 1px solid {accent_ink}; }}
+        QPushButton:disabled, QToolButton:disabled {{ color: {muted}; background: {sidebar}; border-color: {border}; }}
+    """

@@ -28,6 +28,10 @@ vault-archives/
 *.tmp
 *.pem
 *.key
+*.p12
+*.pfx
+id_ed25519
+id_rsa
 *.gguf
 .ollama/
 *.localmind-export.txt

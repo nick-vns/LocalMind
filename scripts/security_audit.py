@@ -22,7 +22,10 @@ SECRET_PATTERN = (
     r"|AKIA[A-Z0-9]{16}|sk-[a-zA-Z0-9_-]{24,}|gh[pousr]_[a-zA-Z0-9]{24,}"
     r"|(api[_-]?key|access[_-]?token|client[_-]?secret)[[:space:]]*[:=][[:space:]]*[\"'][a-zA-Z0-9_./+-]{20,}"
 )
-PRIVATE_NAME = re.compile(r"(?:\.sqlite(?:3)?(?:[-.].*)?|\.db(?:[-.].*)?|\.vault|\.pem|\.key)$")
+PRIVATE_NAME = re.compile(
+    r"(?:\.sqlite(?:3)?(?:[-.].*)?|\.db(?:[-.].*)?|\.vault(?:[-.].*)?|\.pem|\.key|\.p12|\.pfx)$",
+    re.IGNORECASE,
+)
 LISTENER = re.compile(r"\b(?:listen|start_server|serve_forever|HTTPServer|QTcpServer|QWebSocketServer)\s*\(")
 URL = re.compile(r"https?://[^\s\"'<>]+")
 KNOWN_URLS = {OLLAMA_ENDPOINT, "http://localhost:11434", "https://ollama.com/download/mac."}
@@ -43,7 +46,7 @@ def tracked_findings():
     results = [name for name in names if PRIVATE_NAME.search(name)
                or Path(name).name in {".env", "id_ed25519", "id_rsa"}
                or Path(name).name.startswith(".env.") and Path(name).name != ".env.example"
-               or "/legacy-backups/" in f"/{name}"]
+               or { "legacy-backups", "vault-archives" }.intersection(Path(name).parts)]
     matches = command("git", "grep", "--cached", "-ilzE", "-e", SECRET_PATTERN, "--")
     if matches is None or matches.returncode not in (0, 1):
         return None

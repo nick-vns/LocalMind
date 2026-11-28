@@ -5,7 +5,7 @@ import sqlite3
 from PySide6.QtCore import QEvent, QObject, QTimer, Qt
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QLineEdit,
-    QPushButton,
+    QPushButton, QVBoxLayout, QWidget,
 )
 
 from localmind.core.config import Config
@@ -13,18 +13,24 @@ from localmind.storage.recovery import (
     active_vault, initialize_from_source, legacy_sources, reset_vault,
 )
 from localmind.storage.repositories import Repository
-from localmind.storage.secure import UnlockError, unlock, validate_passphrase
+from localmind.storage.secure import PASSPHRASE_GUIDANCE, UnlockError, unlock, validate_passphrase
 from .main_window import MainWindow
+from .dialog_layout import ScreenDialog, scroll_page
 from .theme import UI, apply_theme
 
 
-class PassphraseDialog(QDialog):
-    def __init__(self, title, description, fields, action, parent=None):
+class PassphraseDialog(ScreenDialog):
+    def __init__(self, title, description, fields, action, parent=None, *, new_passphrase=False):
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.setMinimumWidth(440)
+        self.resize(490, 375 if new_passphrase else 305)
         self.action = action
-        form = QFormLayout(self)
+        self.new_passphrase = new_passphrase
+        layout = QVBoxLayout(self)
+        page = QWidget()
+        form = self.form = QFormLayout(page)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        layout.addWidget(scroll_page(page), 1)
         form.setContentsMargins(UI.xl, UI.lg, UI.xl, UI.lg)
         form.setVerticalSpacing(UI.sm)
         description = QLabel(description)
@@ -38,6 +44,13 @@ class PassphraseDialog(QDialog):
                                       Qt.InputMethodHint.ImhNoPredictiveText)
             form.addRow(name, field)
             self.fields.append(field)
+        self.reveal = QCheckBox("Show passphrase")
+        self.reveal.toggled.connect(self.set_passphrase_visible)
+        form.addRow(self.reveal)
+        if new_passphrase:
+            guidance = QLabel(PASSPHRASE_GUIDANCE)
+            guidance.setWordWrap(True)
+            form.addRow(guidance)
         self.notice = QLabel()
         self.notice.setObjectName("lockNotice")
         self.notice.setTextFormat(Qt.TextFormat.PlainText)
@@ -49,15 +62,30 @@ class PassphraseDialog(QDialog):
         buttons.button(QDialogButtonBox.StandardButton.Ok).setProperty("primary", True)
         buttons.accepted.connect(self.submit)
         buttons.rejected.connect(self.reject)
-        form.addRow(buttons)
+        layout.addWidget(buttons)
         self.finished.connect(self.clear_fields)
+        self.fields[0].setFocus()
+
+    def set_passphrase_visible(self, visible):
+        mode = QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password
+        for field in self.fields:
+            field.setEchoMode(mode)
 
     def clear_fields(self):
+        self.reveal.setChecked(False)
         for field in self.fields:
             field.clear()
 
     def submit(self):
         values = [field.text() for field in self.fields]
+        if self.new_passphrase:
+            try:
+                confirmed(*values[-2:])
+            except ValueError as error:
+                self.reveal.setChecked(False)
+                self.notice.setText(str(error))
+                self.fields[-1 if values[-2] != values[-1] else -2].setFocus()
+                return
         self.clear_fields()
         try:
             self.action(*values)
@@ -109,19 +137,20 @@ class Session(QObject):
             recovery = QPushButton("Forgot passphrase?")
             recovery.setAutoDefault(False)
             recovery.clicked.connect(self.show_recovery)
-            self.dialog.layout().addRow(recovery)
+            self.dialog.form.addRow(recovery)
             if self.just_locked:
                 self.dialog.notice.setText("LocalMind is locked.")
         else:
             sources = self.source_picker()
             self.dialog = PassphraseDialog(
-                "Protect LocalMind", "Create a passphrase of at least 16 characters. "
+                "Protect LocalMind", "Create a passphrase to encrypt your vault. "
                 "Losing it can permanently prevent data recovery.",
                 ("Passphrase", "Confirm passphrase"),
                 lambda phrase, repeat: self.create_vault(phrase, repeat, sources.currentData()),
+                new_passphrase=True,
             )
             if sources.count() > 1:
-                self.dialog.layout().insertRow(1, "Starting data", sources)
+                self.dialog.form.insertRow(1, "Starting data", sources)
             else:
                 sources.setParent(self.dialog)
                 sources.hide()
@@ -158,11 +187,12 @@ class Session(QObject):
             "Your current encrypted vault stays at its existing path. Data stored only there "
             "requires the original passphrase or another legitimate recovery key. Choose an "
             "available plaintext source to copy its saved chats, memories and settings, or "
-            "start empty. Use at least 16 characters for the new passphrase.",
+            "start empty.",
             ("New passphrase", "Confirm new passphrase"), reset, unlock_dialog,
+            new_passphrase=True,
         )
-        dialog.layout().insertRow(1, "Starting data", sources)
-        dialog.layout().insertRow(2, archive)
+        dialog.form.insertRow(1, "Starting data", sources)
+        dialog.form.insertRow(2, archive)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             unlock_dialog.accept()
         dialog.deleteLater()
@@ -189,7 +219,7 @@ class Session(QObject):
             self.close()
             self.app.exit(1)
             return
-        apply_theme(config.theme)
+        apply_theme(config)
         self.window = MainWindow(repo, config, invalid_settings)
         self.window.lock_requested.connect(self.lock)
         self.window.passphrase_requested.connect(self.change_passphrase)
@@ -213,9 +243,9 @@ class Session(QObject):
             self.vault.change_passphrase(current, confirmed(replacement, confirmation))
 
         dialog = PassphraseDialog(
-            "Change passphrase", "Use at least 16 characters for the new passphrase. "
-            "Your existing backups still require their previous passphrase.",
+            "Change passphrase", "Your existing backups still require their previous passphrase.",
             ("Current passphrase", "New passphrase", "Confirm new passphrase"), change, self.window,
+            new_passphrase=True,
         )
         dialog.exec()
         dialog.deleteLater()
