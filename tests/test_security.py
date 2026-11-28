@@ -1,0 +1,257 @@
+import asyncio
+from contextlib import closing
+from dataclasses import replace
+from pathlib import Path
+import sqlite3
+import stat
+import subprocess
+import sys
+
+import httpx
+import pytest
+
+from localmind.core.config import Config
+from localmind.services.ollama_client import OllamaClient, OllamaError
+from localmind.storage.database import open_database
+from localmind.storage.repositories import Repository
+from localmind.storage import secure
+from scripts.security_audit import tracked_findings
+
+
+PASSPHRASE = "synthetic test passphrase"
+REPLACEMENT = "another test passphrase"
+PRIVATE = ("test title sentinel", "test user prompt sentinel", "test model response sentinel",
+           "test private memory sentinel", "test system instruction sentinel")
+
+
+def add_data(repo):
+    chat = repo.create_conversation("test:latest")
+    repo.add_user(chat, PRIVATE[1], "test:latest")
+    repo.rename(chat, PRIVATE[0])
+    repo.save_reply(chat, PRIVATE[2], "test:latest")
+    repo.save_memory(PRIVATE[3], True)
+    repo.save_config(replace(Config(), system_prompt=PRIVATE[4], lock_minutes=22))
+
+
+def assert_data(repo):
+    chat = repo.conversations()[0]
+    assert chat["title"] == PRIVATE[0]
+    assert [row["content"] for row in repo.messages(chat["id"])] == list(PRIVATE[1:3])
+    assert repo.memories()[0]["content"] == PRIVATE[3]
+    assert repo.config().system_prompt == PRIVATE[4]
+    assert repo.config().lock_minutes == 22
+
+
+def test_encrypted_store_reopens_and_rotates(tmp_path):
+    path = tmp_path / "private" / secure.VAULT_NAME
+    secure.initialize(path, PASSPHRASE)
+    with closing(secure.unlock(path, PASSPHRASE)) as db:
+        add_data(Repository(db))
+    blob = path.read_bytes()
+    assert blob.startswith(secure.MAGIC)
+    assert all(marker.encode() not in blob for marker in (*PRIVATE, "CREATE TABLE", "system_prompt"))
+    assert list(path.parent.iterdir()) == [path]
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    with closing(sqlite3.connect(path)) as plain:
+        with pytest.raises(sqlite3.DatabaseError):
+            plain.execute("SELECT name FROM sqlite_schema").fetchall()
+    with pytest.raises(secure.UnlockError, match="Incorrect passphrase"):
+        secure.unlock(path, REPLACEMENT)
+    assert path.read_bytes() == blob
+    with closing(secure.unlock(path, PASSPHRASE)) as db:
+        assert_data(Repository(db))
+        db.change_passphrase(PASSPHRASE, REPLACEMENT)
+        Repository(db).save_memory("after rotation", True)
+    with pytest.raises(secure.UnlockError):
+        secure.unlock(path, PASSPHRASE)
+    assert path.read_bytes()[len(secure.MAGIC):][:16] != blob[len(secure.MAGIC):][:16]
+    with closing(secure.unlock(path, REPLACEMENT)) as db:
+        assert_data(Repository(db))
+        assert Repository(db).memories()[-1]["content"] == "after rotation"
+    damaged = bytearray(path.read_bytes())
+    damaged[-1] ^= 1
+    path.write_bytes(damaged)
+    with pytest.raises(secure.UnlockError):
+        secure.unlock(path, REPLACEMENT)
+
+
+def test_migration_includes_wal_and_preserves_legacy(tmp_path):
+    path = tmp_path / secure.VAULT_NAME
+    source = tmp_path / secure.LEGACY_NAME
+    with closing(open_database(source)) as legacy:
+        legacy.execute("PRAGMA journal_mode = WAL")
+        legacy.execute("PRAGMA wal_autocheckpoint = 0")
+        add_data(Repository(legacy))
+        original = source.read_bytes()
+        wal = Path(f"{source}-wal")
+        assert wal.stat().st_size > 32
+        original_wal = wal.read_bytes()
+        secure.initialize(path, PASSPHRASE, source)
+        assert source.read_bytes() == original
+        assert wal.read_bytes() == original_wal
+    backup, = (tmp_path / "legacy-backups").iterdir()
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+    with closing(open_database(backup)) as db:
+        assert_data(Repository(db))
+    with closing(secure.unlock(path, PASSPHRASE)) as db:
+        assert_data(Repository(db))
+
+
+def test_migration_aborts_on_writer_or_failure(tmp_path, monkeypatch):
+    source = tmp_path / secure.LEGACY_NAME
+    path = tmp_path / secure.VAULT_NAME
+    with closing(open_database(source)) as legacy:
+        add_data(Repository(legacy))
+        legacy.execute("BEGIN IMMEDIATE")
+        with pytest.raises(sqlite3.OperationalError):
+            secure.initialize(path, PASSPHRASE, source)
+        legacy.rollback()
+        original = source.read_bytes()
+
+        def fail(*args):
+            raise OSError("simulated write failure")
+
+        monkeypatch.setattr(secure, "create_verified", fail)
+        with pytest.raises(OSError):
+            secure.initialize(path, PASSPHRASE, source)
+        assert not path.exists()
+        assert source.read_bytes() == original
+        backup, = (tmp_path / "legacy-backups").iterdir()
+        with closing(open_database(backup)) as db:
+            assert_data(Repository(db))
+
+
+def test_failed_persistence_restores_unlocked_state(tmp_path, monkeypatch):
+    path = tmp_path / secure.VAULT_NAME
+    secure.initialize(path, PASSPHRASE)
+    original = path.read_bytes()
+    with closing(secure.unlock(path, PASSPHRASE)) as db:
+        repo = Repository(db)
+        with monkeypatch.context() as patch:
+            def fail(*args):
+                raise OSError("simulated write failure")
+
+            patch.setattr(secure, "publish", fail)
+            with pytest.raises(OSError):
+                repo.save_memory("failed write", True)
+        assert not repo.memories()
+        assert path.read_bytes() == original
+        repo.save_memory("successful retry", True)
+    with closing(secure.unlock(path, PASSPHRASE)) as db:
+        assert [row["content"] for row in Repository(db).memories()] == ["successful retry"]
+
+
+@pytest.mark.parametrize("endpoint", [
+    "http://localhost:2345", "http://127.0.0.1:80", "http://[::1]:11434",
+    "http://192.168.1.10:11434", "https://example.test", "http://127.0.0.1:11434?query",
+])
+def test_disallowed_endpoints(endpoint):
+    with pytest.raises(ValueError):
+        OllamaClient(endpoint)
+
+
+@pytest.mark.parametrize("model", ["example:cloud", "example:latest-cloud", "example-cloud:latest",
+                                  "https://example.test/model", "example.test:443/team/model"])
+def test_rejects_cloud_model_before_any_http(model):
+    def handle(request):
+        pytest.fail("Model should be rejected without making a request")
+
+    client = OllamaClient(Config().endpoint, httpx.MockTransport(handle))
+    with pytest.raises(OllamaError, match="installed local"):
+        asyncio.run(client.chat(model, [], 0.7, lambda _: None))
+
+
+@pytest.mark.parametrize("status,body", [(200, {"cloud": {"disabled": False}}), (404, {}),
+                                        (200, {"cloud": {"disabled": "true"}})])
+def test_unverified_cloud_policy_stops_before_prompt(status, body):
+    def handle(request):
+        assert request.url.path == "/api/status"
+        assert not request.content
+        return httpx.Response(status, json=body)
+
+    client = OllamaClient(Config().endpoint, httpx.MockTransport(handle))
+    with pytest.raises(OllamaError, match="verify"):
+        asyncio.run(client.chat("local:latest", [], 0.7, lambda _: None))
+
+
+def test_private_content_never_logged(caplog):
+    def handle(request):
+        if request.url.path == "/api/status":
+            return httpx.Response(200, json={"cloud": {"disabled": True}})
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": ["completion"]})
+        assert PRIVATE[1].encode() in request.content
+        return httpx.Response(500, text=PRIVATE[2])
+
+    client = OllamaClient(Config().endpoint, httpx.MockTransport(handle))
+    with pytest.raises(OllamaError, match="500"):
+        asyncio.run(client.chat("local:latest", [{"role": "user", "content": PRIVATE[1]}],
+                                0.7, lambda _: None))
+    assert "HTTP 500" in caplog.text
+    assert all(marker not in caplog.text for marker in PRIVATE)
+
+
+def test_no_private_data_or_secret_patterns_in_git_index():
+    results = tracked_findings()
+    if results is None:
+        pytest.skip("Git index unavailable")
+    assert not results
+
+
+def test_git_index_scanner_reports_paths_for_private_data(tmp_path, monkeypatch):
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "--quiet")
+    (tmp_path / "test.sqlite3-wal").write_bytes(b"synthetic placeholder")
+    secret_shaped_value = "ghp_" + "x" * 30
+    (tmp_path / "sample.txt").write_text(secret_shaped_value)
+    git("add", "--", "test.sqlite3-wal", "sample.txt")
+    monkeypatch.setattr("scripts.security_audit.ROOT", tmp_path)
+    assert tracked_findings() == ["sample.txt", "test.sqlite3-wal"]
+
+
+def test_migration_does_not_checkpoint_orphaned_wal(tmp_path):
+    source = tmp_path / secure.LEGACY_NAME
+    path = tmp_path / secure.VAULT_NAME
+    child = """
+import os
+from pathlib import Path
+import sys
+from localmind.storage.database import open_database
+from localmind.storage.repositories import Repository
+
+db = open_database(Path(sys.argv[1]))
+db.execute("PRAGMA journal_mode = WAL")
+Repository(db).save_memory("committed to an orphaned WAL", True)
+os._exit(0)
+"""
+    subprocess.run([sys.executable, "-c", child, str(source)], check=True)
+    wal = source.with_name(source.name + "-wal")
+    original, original_wal = source.read_bytes(), wal.read_bytes()
+    secure.initialize(path, PASSPHRASE, source)
+    assert source.read_bytes() == original
+    assert wal.read_bytes() == original_wal
+    with closing(secure.unlock(path, PASSPHRASE)) as db:
+        assert Repository(db).memories()[0]["content"] == "committed to an orphaned WAL"
+
+
+def test_encrypted_database_persists_across_processes(tmp_path):
+    path = tmp_path / secure.VAULT_NAME
+    secure.initialize(path, PASSPHRASE)
+    with closing(secure.unlock(path, PASSPHRASE)) as vault:
+        add_data(Repository(vault))
+    child = """
+from contextlib import closing
+from pathlib import Path
+import sys
+from localmind.storage.repositories import Repository
+from localmind.storage.secure import unlock
+
+with closing(unlock(Path(sys.argv[1]), sys.stdin.read())) as db:
+    assert Repository(db).config().lock_minutes == 22
+    assert len(Repository(db).conversations()) == 1
+"""
+    subprocess.run([sys.executable, "-c", child, str(path)],
+                   input=PASSPHRASE, text=True, check=True)
