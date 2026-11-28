@@ -1,5 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from pathlib import Path
+from runpy import run_path
+
+version = run_path(str(Path(SPECPATH) / "localmind" / "__init__.py"))["__version__"]
+
 analysis = Analysis(
     ["main.py"],
     pathex=[SPECPATH],
@@ -27,7 +32,7 @@ app = BUNDLE(
     distribution,
     name="LocalMind.app",
     bundle_identifier="local.localmind.desktop",
-    version="0.1.0",
+    version=version,
     info_plist={
         "NSHighResolutionCapable": True,
         "NSPrincipalClass": "NSApplication",

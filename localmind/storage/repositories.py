@@ -43,6 +43,24 @@ class Repository:
             (chat_id, limit),
         ).fetchall()
 
+    def older_messages(self, chat_id, before_id, limit):
+        return self.db.execute(
+            """SELECT * FROM (SELECT * FROM messages WHERE conversation_id = ? AND id < ?
+               ORDER BY id DESC LIMIT ?) ORDER BY id""",
+            (chat_id, before_id, limit),
+        ).fetchall()
+
+    def context_messages(self, chat_id, limit, char_limit):
+        # Keep one extra character so oversized messages still fail the budget check.
+        return self.db.execute(
+            """SELECT id, role,
+                      CASE WHEN INSTR(content, CHAR(0)) = 0 THEN SUBSTR(content, 1, ?) ELSE content END AS content
+               FROM
+               (SELECT id, role, content FROM messages WHERE conversation_id = ?
+                ORDER BY id DESC LIMIT ?) ORDER BY id""",
+            (char_limit + 1, chat_id, limit),
+        ).fetchall()
+
     def add_user(self, chat_id, content, model):
         with self.db:
             if chat_id is None:

@@ -1,22 +1,22 @@
 import asyncio
 import logging
+from io import StringIO
 from threading import Lock
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QThread
 
 from localmind.services.ollama_client import OllamaError
 
 
 class AsyncWorker(QThread):
-    chunk = Signal(str)
-
     def __init__(self, operation, parent):
         super().__init__(parent)
         self.operation = operation
         self.result = None
         self.error = None
         self.stopped = False
-        self.parts = []
+        self.output = StringIO()
+        self._pending = []
         self._lock = Lock()
         self._execution = None
 
@@ -30,8 +30,20 @@ class AsyncWorker(QThread):
                 loop.call_soon_threadsafe(task.cancel)
 
     def publish(self, text):
-        self.parts.append(text)
-        self.chunk.emit(text)
+        with self._lock:
+            if not self.stopped:
+                self.output.write(text)
+                self._pending.append(text)
+
+    def take_pending(self):
+        with self._lock:
+            parts, self._pending = self._pending, []
+        return "".join(parts)
+
+    def release(self):
+        self.output.close()
+        self._pending.clear()
+        self.operation = None
 
     async def execute(self):
         with self._lock:

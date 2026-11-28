@@ -5,6 +5,7 @@ import sys
 from PySide6.QtCore import QLockFile
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from localmind import __version__
 from localmind.core.paths import data_directory
 from localmind.storage.secure import private_path
 from localmind.ui.session import Session
@@ -19,6 +20,7 @@ def main():
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     app = QApplication(sys.argv)
     app.setApplicationName("LocalMind")
+    app.setApplicationVersion(__version__)
     app.setStyle("Fusion")
     directory = data_directory()
     lock = QLockFile(str(directory / "localmind.lock"))

@@ -15,7 +15,7 @@ from localmind.storage.recovery import (
 from localmind.storage.repositories import Repository
 from localmind.storage.secure import UnlockError, unlock, validate_passphrase
 from .main_window import MainWindow
-from .theme import apply_theme
+from .theme import UI, apply_theme
 
 
 class PassphraseDialog(QDialog):
@@ -25,6 +25,8 @@ class PassphraseDialog(QDialog):
         self.setMinimumWidth(440)
         self.action = action
         form = QFormLayout(self)
+        form.setContentsMargins(UI.xl, UI.lg, UI.xl, UI.lg)
+        form.setVerticalSpacing(UI.sm)
         description = QLabel(description)
         description.setWordWrap(True)
         form.addRow(description)
@@ -37,12 +39,14 @@ class PassphraseDialog(QDialog):
             form.addRow(name, field)
             self.fields.append(field)
         self.notice = QLabel()
+        self.notice.setObjectName("lockNotice")
         self.notice.setTextFormat(Qt.TextFormat.PlainText)
         self.notice.setWordWrap(True)
         form.addRow(self.notice)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
                                    QDialogButtonBox.StandardButton.Cancel)
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText(title)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setProperty("primary", True)
         buttons.accepted.connect(self.submit)
         buttons.rejected.connect(self.reject)
         form.addRow(buttons)
@@ -89,6 +93,7 @@ class Session(QObject):
         self.vault = None
         self.dialog = None
         self.locking = False
+        self.just_locked = False
         self.inactivity = QTimer(self)
         self.inactivity.setSingleShot(True)
         self.inactivity.timeout.connect(self.lock)
@@ -105,6 +110,8 @@ class Session(QObject):
             recovery.setAutoDefault(False)
             recovery.clicked.connect(self.show_recovery)
             self.dialog.layout().addRow(recovery)
+            if self.just_locked:
+                self.dialog.notice.setText("LocalMind is locked.")
         else:
             sources = self.source_picker()
             self.dialog = PassphraseDialog(
@@ -120,6 +127,7 @@ class Session(QObject):
                 sources.hide()
         self.dialog.finished.connect(self.finish_unlock)
         self.dialog.show()
+        self.just_locked = False
 
     def source_picker(self):
         picker = QComboBox()
@@ -226,6 +234,7 @@ class Session(QObject):
         window.deleteLater()
         if self.locking:
             self.locking = False
+            self.just_locked = True
             QTimer.singleShot(0, self.show_unlock)
         else:
             self.app.quit()

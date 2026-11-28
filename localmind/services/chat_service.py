@@ -9,11 +9,13 @@ def build_context(config, history, memories):
     if not history or history[-1]["role"] != "user":
         raise ValueError("A user message is required to generate a reply.")
     newest = history[-1]
-    budget = config.context_chars - len(system) - len(newest["content"])
+    budget = config.prompt_char_limit - len(system) - len(newest["content"])
     if budget < 0:
+        adjustment = ("Shorten them to fit the Low Memory Mode budget." if config.low_memory else
+                      "Shorten them or increase the context character limit in Settings.")
         raise ValueError(
             "Your instructions, enabled memory, and latest message exceed the context limit. "
-            "Shorten them or increase the context character limit in Settings."
+            + adjustment
         )
 
     recent = [{"role": "user", "content": newest["content"]}]
