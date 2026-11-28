@@ -1,51 +1,64 @@
-
 # LocalMind
 
-**A private AI chat app for macOS.** LocalMind runs installed [Ollama](https://ollama.com/) models on your Mac and keeps conversations, settings, and opt-in personal memories in a passphrase-protected encrypted vault. Once the software and model are downloaded, chat can work without an internet connection.
+**Private, local AI chat for macOS.** LocalMind connects to AI models running on your Mac through [Ollama](https://ollama.com/). Your conversations, personal memories, and settings are kept in a passphrase-protected encrypted vault. Once Ollama and a model are installed, you can chat offline.
 
-![Illustrated LocalMind interface](docs/interface-preview.svg)
-
-*Illustrated interface example, not an actual screenshot. Replace with a screenshot made using fictional conversations when available.*
+![LocalMind conversation with a local AI model](docs/screenshots/conversation.png)
 
 ## Features
 
-- Chat with locally installed Ollama models, with streaming replies and a Stop button.
-- Save, search, rename, and reopen conversations; copy, retry, or export replies.
-- Store personal memories and instructions in an encrypted local vault.
-- Lock automatically after inactivity or manually; switch between light and dark themes.
-- Low Memory Mode for Macs with limited RAM; model unloading after replies.
+- **Local AI chat:** Stream replies from installed Ollama models, stop generation, regenerate answers, and copy responses.
+- **Conversation history:** Create, search, rename, reopen, delete, and export chats.
+- **Personal memory:** Save optional memories and instructions for future conversations.
+- **Encrypted storage:** Protect chats, memories, and settings with a passphrase; lock manually or after inactivity.
+- **Customizable interface:** Light and dark appearance settings, adjustable interface controls, and a collapsible sidebar.
+- **Model controls:** Switch between installed models, refresh the list, or unload a model. Low Memory Mode limits context and releases models after replies.
+
+## Screenshots
+
+| New conversation                                            | Unlock your vault                                                  |
+| ----------------------------------------------------------- | ------------------------------------------------------------------ |
+| ![LocalMind new chat screen](docs/screenshots/new-chat.png) | ![LocalMind passphrase unlock dialog](docs/screenshots/unlock.png) |
+
+_Screenshots show an example conversation; AI responses depend on the model selected._
 
 ## Requirements
 
-- **Apple Silicon Mac**, macOS 14 or newer.
-- **Python 3.12 or 3.13**, running natively on Apple Silicon, if installing from source.
-- [Ollama for macOS](https://ollama.com/download/mac) and enough RAM/disk space for your model. On an 8 GB Mac, start with `qwen3.5:0.8b`.
+- Apple Silicon Mac running **macOS 14 or newer**.
+- [Ollama for macOS](https://ollama.com/download/mac).
+- **Python 3.12 or 3.13** (native arm64) and Git if running from source.
+- Enough available memory and disk space for the model you choose. **Smaller models** generally use fewer resources and respond faster; **larger models** may give more capable answers but require more memory. Actual usage also depends on model quantization, context size, and concurrent apps.
 
-## Install and run
+## Installation
 
-**1. Install and start Ollama.** Download it from [ollama.com/download/mac](https://ollama.com/download/mac), move it to Applications, and launch it. In Terminal, configure local-only operation for the current login session:
+### 1. Install Ollama and enable local-only mode
+
+Download and launch [Ollama](https://ollama.com/download/mac). In Terminal, configure its macOS app for local-only operation:
 
 ```sh
 launchctl setenv OLLAMA_HOST 127.0.0.1:11434
 launchctl setenv OLLAMA_NO_CLOUD 1
 ```
 
-Fully quit and reopen Ollama so it reads the settings. Confirm its cloud mode is disabled:
+**Quit Ollama completely, then reopen it.** Verify its status:
 
 ```sh
 curl --fail http://127.0.0.1:11434/api/status
 ```
 
-The response must include `"cloud":{"disabled":true,...}`. LocalMind refuses inference if this cannot be verified. For persistent setup and troubleshooting, see [SECURITY.md](SECURITY.md#ollama-setup-and-verification).
+The response must report `"cloud": {"disabled": true}` (formatting may differ). LocalMind does not send chat prompts unless it can verify this setting. For persistent configuration, see [SECURITY.md](SECURITY.md#ollama-setup-and-verification).
 
-**2. Download a local model.** For a Mac with 8 GB RAM:
+### 2. Download a model
+
+Choose a model that suits your computer. For example, start with a lightweight model:
 
 ```sh
 ollama pull qwen3.5:0.8b
 ollama list
 ```
 
-**3. Install and launch LocalMind.** In Terminal:
+You can also install other compatible local models, such as `qwen3.5:2b` or `qwen3.5:4b`, if your computer has sufficient resources. Model downloads require internet access; generation afterward can run offline.
+
+### 3. Install and launch LocalMind
 
 ```sh
 git clone https://github.com/nick-vns/LocalMind.git
@@ -55,25 +68,24 @@ python3 -m venv .venv
 .venv/bin/python main.py
 ```
 
-On the first launch, create and confirm a passphrase **at least 8 characters long**. Choose an installed model and start chatting. Keep your passphrase safely: there is no recovery key for an encrypted vault.
+At first launch, create a passphrase of **at least 8 characters** (a longer unique passphrase is recommended). Select an installed model and start chatting. Keep your passphrase safe: LocalMind cannot recover an encrypted vault without the original passphrase or a separate usable backup.
 
-> Already have LocalMind installed? Run `.venv/bin/python main.py` in your existing project folder. A previously built `.app` does not automatically reflect source-code updates.
+> Already using LocalMind? Launch the latest source with `.venv/bin/python main.py`. An older installed `.app` will not update automatically when you change the source files.
 
 ## Privacy
 
-LocalMind sends prompts to Ollama at `127.0.0.1:11434`, requires Ollama cloud functions to be disabled, and does not use a remote AI provider. Conversations, memories, and settings are stored locally in an AES-256-GCM encrypted vault, with a key derived from your passphrase using Argon2id. Other programs on your Mac may still access Ollama or data while unlocked; local encryption does not protect against malware or a compromised operating system.
+LocalMind communicates with Ollama at `127.0.0.1:11434` and requires Ollama cloud features to be disabled. It uses **AES-256-GCM** for the encrypted vault and **Argon2id** for passphrase-based key derivation. Local processing does not protect data against malware or other processes with access to your unlocked Mac or Ollama instance. Exported chat files and any legacy plaintext databases need separate protection.
 
-Read [SECURITY.md](SECURITY.md) for data locations, backups, passphrase recovery limitations, and security checks. **Plaintext chat exports and legacy databases are not automatically encrypted.**
+Read [SECURITY.md](SECURITY.md) for the full privacy model, backup guidance, and security limitations.
 
-## For developers
+## Development
 
 ```sh
 .venv/bin/python -m pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q
 .venv/bin/python scripts/security_audit.py
+.venv/bin/python scripts/publication_audit.py
 ./scripts/build_macos.sh
 ```
 
-The build script creates `dist/LocalMind.app` on an Apple Silicon Mac. It is intended for personal testing and is not notarized.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions and [SECURITY.md](SECURITY.md) for the threat model.
+The optional build script produces `dist/LocalMind.app` on Apple Silicon macOS. Personal builds are not notarized. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor information.
