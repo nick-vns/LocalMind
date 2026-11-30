@@ -116,6 +116,20 @@ LocalMind communicates with Ollama at `127.0.0.1:11434` and requires Ollama clou
 
 Read [SECURITY.md](SECURITY.md) for the full privacy model, backup guidance, and security limitations.
 
+## Technology Stack
+
+| Technology | Purpose |
+|---|---|
+| Python | Application logic |
+| Ollama | Local language model inference |
+| AES-256-GCM | Authenticated data encryption |
+| Argon2id | Passphrase-based key derivation |
+| macOS | Native desktop environment |
+| Apple Silicon | Target hardware architecture |
+| Pytest | Automated application testing |
+
+LocalMind follows a local-first architecture, with AI inference performed through Ollama and application data stored in an encrypted local vault.
+
 ## Development
 
 ```sh
