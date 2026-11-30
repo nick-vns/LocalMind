@@ -142,6 +142,21 @@ LocalMind follows a local-first architecture, with AI inference performed throug
 
 The optional build script produces `dist/LocalMind.app` on Apple Silicon macOS. Personal builds are not notarized. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor information.
 
+## Project Philosophy
+
+LocalMind was created to explore a more private and independent approach to artificial intelligence.
+
+As AI becomes increasingly integrated into everyday life, users should have the option to interact with intelligent systems without depending entirely on remote infrastructure or transferring their personal conversations to external services.
+
+The project's guiding principles are:
+
+- Local processing whenever possible.
+- User ownership of personal data.
+- Transparent security architecture.
+- Freedom to choose compatible AI models.
+- Simplicity without unnecessary infrastructure.
+
+LocalMind is an independent open-source project focused on making local AI more accessible.
 
 
 ## License
