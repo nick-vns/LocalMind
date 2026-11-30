@@ -1,6 +1,22 @@
 # LocalMind
 
-**Private, local AI chat for macOS.** LocalMind connects to AI models running on your Mac through [Ollama](https://ollama.com/). Your conversations, personal memories, and settings are kept in a passphrase-protected encrypted vault. Once Ollama and a model are installed, you can chat offline.
+**Your AI. Your computer. Your data.**
+
+LocalMind is an open-source, privacy-focused AI desktop application designed for macOS. It allows users to interact with local language models through Ollama without relying on cloud-based AI inference services.
+
+Built around privacy, independence and simplicity, LocalMind provides a dedicated AI workspace where conversations, personal memories and application settings are protected by a passphrase-encrypted vault.
+
+Once a compatible model is installed and configured, AI conversations can run entirely offline.
+
+### Why LocalMind?
+
+- **Privacy first** — Conversations and personal memories remain on your computer during local operation.
+- **Offline capabilities** — Chat with installed language models without an active internet connection.
+- **Encrypted storage** — AES-256-GCM encryption with Argon2id key derivation.
+- **Personal AI workspace** — Manage conversations, instructions and persistent memory.
+- **Model flexibility** — Switch between compatible Ollama language models.
+- **No mandatory subscriptions** — Run local AI using your own hardware.
+- **Open source** — Inspect, modify and extend the application under the MIT license.
 
 ![LocalMind conversation with a local AI model](docs/screenshots/conversation.png)
 
