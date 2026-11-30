@@ -111,3 +111,16 @@ Read [SECURITY.md](SECURITY.md) for the full privacy model, backup guidance, and
 ```
 
 The optional build script produces `dist/LocalMind.app` on Apple Silicon macOS. Personal builds are not notarized. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor information.
+
+
+
+## License
+
+LocalMind is open-source software licensed under the [MIT License](LICENSE).
+
+You are free to use, modify, and distribute the application, including for commercial purposes, provided you retain the required copyright and license notices.
+
+See the [LICENSE](LICENSE) file for details.
+
+
+
